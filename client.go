@@ -45,7 +45,7 @@ func New(config Config) (*Client, error) {
 	if (config.BearerToken == "") != (config.HMACSecret == "") {
 		return nil, errors.New("exchanger: bearer token and HMAC secret must be configured together")
 	}
-	if !validHeaderValue(config.BearerToken) || !validHeaderValue(config.Locale) {
+	if !validHeaderValue(config.BearerToken) || !httpclient.ValidLocale(config.Locale) {
 		return nil, errors.New("exchanger: invalid bearer token or locale header value")
 	}
 	if config.Timeout < 0 {

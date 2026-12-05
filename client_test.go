@@ -262,6 +262,44 @@ func TestInvalidConfig(t *testing.T) {
 	}
 }
 
+// TestInsecureOriginRequiresNumericLoopback ensures that opt-in plaintext
+// requests cannot follow a DNS name to a non-loopback destination.
+func TestInsecureOriginRequiresNumericLoopback(t *testing.T) {
+	for _, origin := range []string{
+		"http://localhost:8080",
+		"http://LOCALHOST:8080",
+		"http://localhost.:8080",
+		"http://loopback.example.test:8080",
+		"http://127.0.0.1.example.test:8080",
+	} {
+		_, err := exchanger.New(exchanger.Config{
+			Origin: origin, BearerToken: fixtureToken, HMACSecret: fixtureSecret,
+			AllowInsecureLoopback: true,
+		})
+		if err == nil {
+			t.Errorf("accepted a plaintext DNS origin: %q", origin)
+		}
+	}
+
+	for _, origin := range []string{
+		"http://127.0.0.1:8080",
+		"http://127.12.34.56:8080",
+		"http://[::1]:8080",
+	} {
+		_, err := exchanger.New(exchanger.Config{
+			Origin: origin, BearerToken: fixtureToken, HMACSecret: fixtureSecret,
+			AllowInsecureLoopback: true,
+		})
+		if err != nil {
+			t.Errorf("rejected a numeric loopback origin %q: %v", origin, err)
+		}
+	}
+
+	if _, err := exchanger.New(exchanger.Config{Origin: "https://localhost:8080"}); err != nil {
+		t.Errorf("rejected a TLS localhost origin: %v", err)
+	}
+}
+
 // TestConfigDiagnosticsRedactCredentials verifies common diagnostic formats
 // cannot turn a Config value into a reusable credential source.
 func TestConfigDiagnosticsRedactCredentials(t *testing.T) {

@@ -3,6 +3,7 @@ package exchange_test
 import (
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/iexexchanger/exchanger-sdk-go/api"
@@ -50,6 +51,36 @@ func TestReceiptPagesAllowEmptyAndContinuedResults(t *testing.T) {
 			})
 			if _, err := exchange.NewOrders(executor).Receipts(t.Context(), "public-123", nil); err != nil {
 				t.Fatalf("valid receipt page rejected: %v", err)
+			}
+		})
+	}
+}
+
+// TestReceiptPagesEnforceMax100 rejects a wrapped receipt page above the API
+// maximum while accepting the exact boundary and retaining response metadata.
+func TestReceiptPagesEnforceMax100(t *testing.T) {
+	for _, count := range []int{100, 101} {
+		name := "exact"
+		if count > 100 {
+			name = "oversized"
+		}
+		t.Run(name, func(t *testing.T) {
+			result := `{"receipts":[` + strings.Repeat(`{"id":12},`, count-1) + `{"id":12}],"next_after_id":null}`
+			executor := testExecutor(t, func(writer http.ResponseWriter, _ *http.Request) {
+				writeResult(t, writer, http.StatusOK, result)
+			})
+			response, err := exchange.NewOrders(executor).Receipts(t.Context(), "public-123", nil)
+			if count == 100 {
+				if err != nil || len(response.Result.Receipts) != count {
+					t.Fatalf("exact receipt page length = %d, error = %v", len(response.Result.Receipts), err)
+				}
+				return
+			}
+			protocolError, ok := errors.AsType[*api.ProtocolError](err)
+			if !ok || protocolError.Reason != "API result exceeds the page size limit" ||
+				protocolError.Metadata.HTTPStatus != http.StatusOK ||
+				protocolError.Metadata.RequestID != "test-request" {
+				t.Fatalf("oversized receipt page error = %#v, want page-size protocol error with metadata", err)
 			}
 		})
 	}

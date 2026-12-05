@@ -37,7 +37,7 @@ type errorPayload struct {
 // failure. Byte, token, and per-array budgets run before envelope decoding;
 // paginated result arrays are checked again before typed decoding. It retains
 // tracing headers even when a proxy returns a non-API body.
-func decode[T any](response *http.Response, maxResponseBytes, maxResponseTokens, maxResponseArrayItems, maxResultItems int64) (api.Response[T], error) {
+func decode[T any](response *http.Response, maxResponseBytes, maxResponseTokens, maxResponseArrayItems, maxResultItems int64, maxResultItemsField string) (api.Response[T], error) {
 	var result api.Response[T]
 	metadata := headerMetadata(response)
 	body, err := readBoundedResponseBody(response, maxResponseBytes, metadata)
@@ -77,7 +77,8 @@ func decode[T any](response *http.Response, maxResponseBytes, maxResponseTokens,
 		if bytes.Equal(bytes.TrimSpace(decoded.Result), []byte("null")) {
 			return result, &api.ProtocolError{Reason: "invalid API result", Metadata: metadata}
 		}
-		if !withinResultItemLimit(decoded.Result, maxResultItems) {
+		if !withinResultItemLimit(decoded.Result, maxResultItems) ||
+			!withinResultFieldItemLimit(decoded.Result, maxResultItemsField, maxResultItems) {
 			return result, &api.ProtocolError{Reason: "API result exceeds the page size limit", Metadata: metadata}
 		}
 		if err := json.Unmarshal(decoded.Result, &result.Result); err != nil {

@@ -161,14 +161,29 @@ type Request struct {
 	// MaxResultItems enforces a documented page size before typed decoding.
 	// Zero leaves the result unrestricted by page size.
 	MaxResultItems int64
+	// MaxResultItemsField names a page array inside an object-shaped result.
+	// An empty field applies MaxResultItems to a top-level result array only.
+	MaxResultItemsField string
 }
 
 const idempotencyHeader = "Idempotency-Key"
+const maxLocaleBytes = 64
+const maxCorrelationBytes = 128
 
 var (
 	idempotencyPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{8,191}$`)
 	correlationPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
+	localePattern      = regexp.MustCompile(`^[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*$`)
 )
+
+// ValidLocale reports whether an optional locale is a bounded ASCII tag with
+// alphanumeric subtags separated by single hyphens or underscores.
+func ValidLocale(locale string) bool {
+	if locale == "" {
+		return true
+	}
+	return len(locale) <= maxLocaleBytes && localePattern.MatchString(locale)
+}
 
 // Get executes an empty GET without overriding request options.
 func Get[T any](ctx context.Context, executor *Executor, path string, signed bool) (api.Response[T], error) {
@@ -188,6 +203,10 @@ func Do[T any](ctx context.Context, executor *Executor, operation Request) (api.
 	}
 	if operation.Signed && (executor.config.Token == "" || executor.config.Secret == "") {
 		return result, api.ErrMissingCredentials
+	}
+	locale, err := requestLocale(executor.config.Locale, operation.Options)
+	if err != nil {
+		return result, err
 	}
 
 	key, err := requestKey(operation)
@@ -209,9 +228,7 @@ func Do[T any](ctx context.Context, executor *Executor, operation Request) (api.
 		return result, &api.RequestError{Reason: "request could not be constructed"}
 	}
 	request.ContentLength = body.size
-	if err := setRequestHeaders(request, executor.config.Locale, operation.Options, key, body.contentType); err != nil {
-		return result, err
-	}
+	setRequestHeaders(request, locale, operation.Options.CorrelationID, key, body.contentType)
 
 	client := executor.publicClient
 	if operation.Signed {
@@ -226,7 +243,7 @@ func Do[T any](ctx context.Context, executor *Executor, operation Request) (api.
 	defer response.Body.Close()
 
 	return decode[T](response, executor.config.MaxResponseBytes, executor.config.MaxResponseTokens,
-		executor.config.MaxResponseArrayItems, operation.MaxResultItems)
+		executor.config.MaxResponseArrayItems, operation.MaxResultItems, operation.MaxResultItemsField)
 }
 
 // withoutRequestURL removes the outbound URL from net/http error wrappers.
@@ -313,17 +330,23 @@ func requiresIdempotencyKey(operation Request) bool {
 	return hasOrderPrefix && hasReceiptSuffix && order != "" && !strings.Contains(order, "/")
 }
 
-// setRequestHeaders writes the API protocol headers and optional trace and
-// locale fields. Authenticated headers are attached separately by the signer.
-func setRequestHeaders(request *http.Request, defaultLocale string, options api.RequestOptions, key, contentType string) error {
+// requestLocale resolves and validates cheap header inputs before query
+// construction, JSON encoding, upload hashing, or network dispatch.
+func requestLocale(defaultLocale string, options api.RequestOptions) (string, error) {
 	locale := options.Locale
 	if locale == "" {
 		locale = defaultLocale
 	}
-	if !validHeaderToken(locale) || (options.CorrelationID != "" && !correlationPattern.MatchString(options.CorrelationID)) {
-		return &api.RequestError{Reason: "locale or correlation identifier contains invalid characters"}
+	if !ValidLocale(locale) || (options.CorrelationID != "" &&
+		(len(options.CorrelationID) > maxCorrelationBytes || !correlationPattern.MatchString(options.CorrelationID))) {
+		return "", &api.RequestError{Reason: "locale or correlation identifier contains invalid characters"}
 	}
+	return locale, nil
+}
 
+// setRequestHeaders writes validated protocol, locale, and trace headers.
+// Authenticated headers are attached separately by the signer.
+func setRequestHeaders(request *http.Request, locale, correlationID, key, contentType string) {
 	request.Header.Set("Accept", "application/json")
 	// Keep gzip negotiation explicit so the SDK can bound the wire bytes
 	// before decompressing either public or signed responses.
@@ -331,8 +354,8 @@ func setRequestHeaders(request *http.Request, defaultLocale string, options api.
 	if locale != "" {
 		request.Header.Set("X-Locale", locale)
 	}
-	if options.CorrelationID != "" {
-		request.Header.Set("X-Correlation-Id", options.CorrelationID)
+	if correlationID != "" {
+		request.Header.Set("X-Correlation-Id", correlationID)
 	}
 	if key != "" {
 		request.Header.Set(idempotencyHeader, key)
@@ -340,17 +363,4 @@ func setRequestHeaders(request *http.Request, defaultLocale string, options api.
 	if contentType != "" {
 		request.Header.Set("Content-Type", contentType)
 	}
-
-	return nil
-}
-
-// validHeaderToken reports whether a header value can be sent without trimming
-// or introducing control characters.
-func validHeaderToken(value string) bool {
-	for _, character := range value {
-		if character < 0x21 || character > 0x7e {
-			return false
-		}
-	}
-	return true
 }

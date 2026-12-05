@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
@@ -25,6 +25,8 @@ type Config struct {
 	// HMACSecret is the exact request signing secret issued with the API token.
 	HMACSecret string
 	// Locale selects an installation-supported locale through X-Locale when set.
+	// It accepts up to 64 ASCII bytes: alphanumeric subtags separated by one
+	// hyphen or underscore.
 	Locale string
 	// Timeout limits each request, including reading its response. Zero uses 30 seconds.
 	Timeout time.Duration
@@ -52,7 +54,8 @@ type Config struct {
 	MaxQueryPairs int
 	// MaxQueryBytes limits the encoded query string. Zero uses 64 KiB.
 	MaxQueryBytes int64
-	// AllowInsecureLoopback permits HTTP for local development on loopback.
+	// AllowInsecureLoopback permits HTTP for local development only on numeric
+	// loopback IP literals. DNS names, including localhost, remain HTTPS-only.
 	AllowInsecureLoopback bool
 	// Transport optionally replaces the default HTTP transport. It must be safe
 	// for concurrent use and preserve the signed request on the configured origin.
@@ -145,8 +148,10 @@ func parseOrigin(origin string, allowInsecureLoopback bool) (url.URL, error) {
 	}
 
 	host := parsed.Hostname()
-	ip := net.ParseIP(host)
-	isLoopback := strings.EqualFold(host, "localhost") || (ip != nil && ip.IsLoopback())
+	ip, ipError := netip.ParseAddr(host)
+	// A name such as localhost could resolve to a non-loopback address after
+	// validation. Numeric IP literals keep the transport destination fixed.
+	isLoopback := ipError == nil && ip.Unmap().IsLoopback()
 	if parsed.Scheme != "https" && !(parsed.Scheme == "http" && allowInsecureLoopback && isLoopback) {
 		return url.URL{}, errors.New("exchanger: origin must use HTTPS unless loopback HTTP is explicitly enabled")
 	}

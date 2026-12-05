@@ -1,5 +1,11 @@
 package httpclient
 
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+)
+
 // MaxPageItems is the largest page the API returns for paginated operations.
 // The server applies this bound to both page and cursor pagination before it
 // serializes the result array.
@@ -84,6 +90,41 @@ func withinResultItemLimit(raw []byte, maxItems int64) bool {
 					return false
 				}
 			}
+		}
+	}
+	return true
+}
+
+// withinResultFieldItemLimit checks every occurrence of a page array field in
+// an object-shaped result before typed decoding. Duplicate and differently
+// cased JSON keys must all be checked because the typed decoder visits each
+// value, even when a later occurrence replaces the final field value.
+func withinResultFieldItemLimit(raw []byte, field string, maxItems int64) bool {
+	if field == "" || maxItems <= 0 {
+		return true
+	}
+
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	opening, err := decoder.Token()
+	if err != nil || opening != json.Delim('{') {
+		// The typed result decoder reports a malformed or unexpected shape.
+		return true
+	}
+	for decoder.More() {
+		keyToken, err := decoder.Token()
+		if err != nil {
+			return true
+		}
+		key, ok := keyToken.(string)
+		if !ok {
+			return true
+		}
+		var value json.RawMessage
+		if err := decoder.Decode(&value); err != nil {
+			return true
+		}
+		if strings.EqualFold(key, field) && !withinResultItemLimit(value, maxItems) {
+			return false
 		}
 	}
 	return true

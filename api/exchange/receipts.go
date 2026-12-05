@@ -38,6 +38,7 @@ func (c *OrdersClient) Receipts(ctx context.Context, order string, query api.Que
 	response, err := httpclient.Do[ReceiptPage](ctx, c.executor, httpclient.Request{
 		Method: http.MethodGet, Path: path + "/receipts",
 		Signed: true, Query: query, Options: api.ResolveOptions(options...),
+		MaxResultItems: httpclient.MaxPageItems, MaxResultItemsField: "receipts",
 	})
 	if err != nil {
 		return response, err

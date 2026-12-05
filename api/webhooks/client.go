@@ -139,7 +139,11 @@ func (c *Client) Test(ctx context.Context, input *TestRequest, options ...api.Re
 // ListEvents reads one page of events. Query accepts page or cursor parameters
 // and the documented event filters, for example filter[event_type].
 func (c *Client) ListEvents(ctx context.Context, query api.Query, options ...api.RequestOptions) (api.Response[EventsResult], error) {
-	response, err := send[EventsResult](ctx, c, http.MethodGet, collectionPath+"/events", query, nil, options)
+	response, err := httpclient.Do[EventsResult](ctx, c.executor, httpclient.Request{
+		Method: http.MethodGet, Path: collectionPath + "/events", Signed: true,
+		Query: query, Options: api.ResolveOptions(options...),
+		MaxResultItems: httpclient.MaxPageItems, MaxResultItemsField: "events",
+	})
 	valid := response.Result.Events != nil
 	for _, event := range response.Result.Events {
 		valid = valid && validEvent(event)
@@ -160,7 +164,11 @@ func (c *Client) GetEvent(ctx context.Context, eventID string, options ...api.Re
 // ListDeliveries reads one page of deliveries. Query accepts page or cursor
 // parameters and the documented delivery filters.
 func (c *Client) ListDeliveries(ctx context.Context, query api.Query, options ...api.RequestOptions) (api.Response[DeliveriesResult], error) {
-	response, err := send[DeliveriesResult](ctx, c, http.MethodGet, collectionPath+"/deliveries", query, nil, options)
+	response, err := httpclient.Do[DeliveriesResult](ctx, c.executor, httpclient.Request{
+		Method: http.MethodGet, Path: collectionPath + "/deliveries", Signed: true,
+		Query: query, Options: api.ResolveOptions(options...),
+		MaxResultItems: httpclient.MaxPageItems, MaxResultItemsField: "deliveries",
+	})
 	valid := response.Result.Deliveries != nil
 	for _, delivery := range response.Result.Deliveries {
 		valid = valid && validDelivery(delivery)

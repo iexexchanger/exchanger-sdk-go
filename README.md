@@ -52,7 +52,9 @@ func main() {
 }
 ```
 
-A public-only client can leave both credential fields empty. Public ping omits credentials even when they are configured. Private ping pairs the Bearer token with a fresh HMAC v2 signature. For local sandbox use set `AllowInsecureLoopback` to enable HTTP on a loopback origin.
+A public-only client can leave both credential fields empty. Public ping omits credentials even when they are configured. Private ping pairs the Bearer token with a fresh HMAC v2 signature. For a local HTTP sandbox, set `AllowInsecureLoopback` and use a numeric loopback origin such as `http://127.0.0.1:8000` or `http://[::1]:8000`. Plaintext `http://localhost` is rejected because its DNS result could change after validation.
+
+Configured and per-request locales are limited to 64 ASCII bytes, with alphanumeric subtags separated by single hyphens or underscores. Invalid locale and correlation headers fail before the SDK encodes or hashes a request body.
 
 The SDK uses a configurable timeout and stops at redirects. Its default signed transport uses a fresh HTTP/1.1 connection per request to prevent transparent replay after the request may have been sent. A custom `Transport` must preserve signed requests and their destination and avoid retries after ambiguous failures. If it decompresses responses itself, it must enforce a compressed wire-byte limit before doing so.
 

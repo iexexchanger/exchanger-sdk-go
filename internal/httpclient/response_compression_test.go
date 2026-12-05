@@ -133,14 +133,14 @@ func TestGzipWireLimitAcceptsExactBoundary(t *testing.T) {
 		Header:     http.Header{"Content-Encoding": []string{"gzip"}},
 		Body:       io.NopCloser(bytes.NewReader(compressedBody)),
 	}
-	_, err := decode[string](response, int64(len(compressedBody)), defaultMaxResponseTokens, defaultMaxResponseArrayItems, 0)
+	_, err := decode[string](response, int64(len(compressedBody)), defaultMaxResponseTokens, defaultMaxResponseArrayItems, 0, "")
 	protocolError, ok := errors.AsType[*api.ProtocolError](err)
 	if !ok || protocolError.Reason != "invalid API response envelope" {
 		t.Fatalf("exact wire boundary error = %#v, want an invalid JSON envelope", err)
 	}
 
 	response.Body = io.NopCloser(bytes.NewReader(compressedBody))
-	_, err = decode[string](response, int64(len(compressedBody)-1), defaultMaxResponseTokens, defaultMaxResponseArrayItems, 0)
+	_, err = decode[string](response, int64(len(compressedBody)-1), defaultMaxResponseTokens, defaultMaxResponseArrayItems, 0, "")
 	protocolError, ok = errors.AsType[*api.ProtocolError](err)
 	if !ok || protocolError.Reason != responseSizeLimitReason {
 		t.Fatalf("over wire boundary error = %#v, want size limit", err)
@@ -242,7 +242,7 @@ func TestMalformedGzipResponse(t *testing.T) {
 				},
 				Body: io.NopCloser(bytes.NewReader(testcase.body)),
 			}
-			_, err := decode[string](response, 1<<10, defaultMaxResponseTokens, defaultMaxResponseArrayItems, 0)
+			_, err := decode[string](response, 1<<10, defaultMaxResponseTokens, defaultMaxResponseArrayItems, 0, "")
 			protocolError, ok := errors.AsType[*api.ProtocolError](err)
 			if !ok || protocolError.Reason != "invalid API response compression" ||
 				protocolError.Metadata.RequestID != "malformed-header" {
@@ -265,7 +265,7 @@ func TestGzipResponseReadFailure(t *testing.T) {
 			iotest.ErrReader(sentinel),
 		)),
 	}
-	_, err := decode[string](response, 1<<10, defaultMaxResponseTokens, defaultMaxResponseArrayItems, 0)
+	_, err := decode[string](response, 1<<10, defaultMaxResponseTokens, defaultMaxResponseArrayItems, 0, "")
 	if _, ok := errors.AsType[*api.TransportError](err); !ok || !errors.Is(err, sentinel) {
 		t.Fatalf("gzip read error = %#v, want transport error retaining the original cause", err)
 	}

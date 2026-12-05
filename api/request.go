@@ -7,6 +7,8 @@ type Query map[string]any
 // RequestOptions allows a single call to select its locale and trace identity.
 // A write can also carry a caller-owned idempotency key that is reused on recovery.
 type RequestOptions struct {
+	// Locale overrides the client locale with at most 64 ASCII bytes of
+	// alphanumeric subtags separated by single hyphens or underscores.
 	Locale         string
 	CorrelationID  string
 	IdempotencyKey string
