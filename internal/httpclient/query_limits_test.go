@@ -3,6 +3,7 @@ package httpclient
 import (
 	"errors"
 	"net/http"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -115,6 +116,49 @@ func TestCanonicalQueryBoundsSparseTraversal(t *testing.T) {
 		return map[string]any{"left": sparseTree(depth - 1), "right": sparseTree(depth - 1)}
 	}
 	_, err := canonicalQueryWithLimits(api.Query{"tree": sparseTree(7)}, 2, defaultMaxQueryBytes)
+	assertQueryRequestError(t, err, "query exceeds the input traversal limit")
+}
+
+// TestSparseWidePathsStayWithinAllocationBudget prevents repeated copies of a
+// long parent path for nil or empty branches that emit no query pairs.
+func TestSparseWidePathsStayWithinAllocationBudget(t *testing.T) {
+	largeParent := strings.Repeat("p", 60<<10)
+	nilLeaves := make([]any, 512)
+	emptyLeaves := make([]any, 512)
+	wideLeaves := make([]any, 512)
+	wideKey := strings.Repeat("k", 16<<10)
+	for index := range emptyLeaves {
+		emptyLeaves[index] = []any{}
+		wideLeaves[index] = map[string]any{wideKey: nil}
+	}
+	cases := []struct {
+		name  string
+		query api.Query
+	}{
+		{name: "large parent with nil leaves", query: api.Query{largeParent: nilLeaves}},
+		{name: "large parent with empty slices", query: api.Query{largeParent: emptyLeaves}},
+		{name: "repeated wide nested keys", query: api.Query{"root": wideLeaves}},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			runtime.GC()
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			_, err := canonicalQuery(test.query)
+			runtime.ReadMemStats(&after)
+			assertQueryRequestError(t, err, "query exceeds the input traversal limit")
+			if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 4<<20 {
+				t.Fatalf("sparse query allocated %d bytes, want at most 4 MiB", allocated)
+			}
+		})
+	}
+
+	executor := requestExecutor(t, func(http.ResponseWriter, *http.Request) {
+		t.Error("sparse oversized query reached the installation")
+	})
+	_, err := Do[map[string]any](t.Context(), executor, Request{
+		Method: http.MethodGet, Path: "/public/catalog", Query: api.Query{largeParent: nilLeaves},
+	})
 	assertQueryRequestError(t, err, "query exceeds the input traversal limit")
 }
 

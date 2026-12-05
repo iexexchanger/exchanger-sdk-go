@@ -21,12 +21,22 @@ const (
 // queryEncoder bounds both the work spent traversing caller input and the
 // canonical bytes retained for signing and transmission.
 type queryEncoder struct {
-	pairs           []string
-	maxPairs        int
-	maxEncodedBytes int64
-	maxVisitedNodes int64
-	visitedNodes    int64
-	encodedBytes    int64
+	pairs            []string
+	maxPairs         int
+	maxEncodedBytes  int64
+	maxVisitedNodes  int64
+	maxPathWorkBytes int64
+	visitedNodes     int64
+	pathWorkBytes    int64
+	encodedBytes     int64
+}
+
+// queryPath keeps a nested parameter name as shared segments. Branches that
+// contain only nil or empty values never materialize a long full name.
+type queryPath struct {
+	parent    *queryPath
+	segment   string
+	rawLength int64
 }
 
 // canonicalQuery encodes the exact parameters that are sent over HTTP and
@@ -50,11 +60,15 @@ func canonicalQueryWithLimits(query api.Query, maxPairs int, maxEncodedBytes int
 	} else {
 		maxVisitedNodes = int64(maxPairs) * maxQueryDepth
 	}
+	maxPathWorkBytes := int64(math.MaxInt64)
+	if maxEncodedBytes <= math.MaxInt64/maxQueryDepth {
+		maxPathWorkBytes = maxEncodedBytes * maxQueryDepth
+	}
 	encoder := queryEncoder{
 		maxPairs: maxPairs, maxEncodedBytes: maxEncodedBytes,
-		maxVisitedNodes: maxVisitedNodes,
+		maxVisitedNodes: maxVisitedNodes, maxPathWorkBytes: maxPathWorkBytes,
 	}
-	if err := encoder.flatten("", reflect.ValueOf(query), 0); err != nil {
+	if err := encoder.flatten(nil, reflect.ValueOf(query), 0); err != nil {
 		return "", err
 	}
 
@@ -64,7 +78,7 @@ func canonicalQueryWithLimits(query api.Query, maxPairs int, maxEncodedBytes int
 
 // flatten appends a map, sequence or scalar value using explicit keys, while
 // charging each visited value against a finite traversal budget.
-func (encoder *queryEncoder) flatten(name string, value reflect.Value, depth int) error {
+func (encoder *queryEncoder) flatten(path *queryPath, value reflect.Value, depth int) error {
 	if depth >= maxQueryDepth {
 		return &api.RequestError{Reason: "query exceeds the supported nesting depth"}
 	}
@@ -76,7 +90,7 @@ func (encoder *queryEncoder) flatten(name string, value reflect.Value, depth int
 	case reflect.Invalid:
 		return nil
 	case reflect.Interface, reflect.Pointer:
-		return encoder.flatten(name, value.Elem(), depth+1)
+		return encoder.flatten(path, value.Elem(), depth+1)
 	case reflect.Map:
 		if value.Type().Key().Kind() != reflect.String {
 			return &api.RequestError{Reason: "query maps require string keys"}
@@ -86,17 +100,14 @@ func (encoder *queryEncoder) flatten(name string, value reflect.Value, depth int
 		}
 		for entries := value.MapRange(); entries.Next(); {
 			key := entries.Key().String()
-			if int64(len(key)) > encoder.maxEncodedBytes {
-				return &api.RequestError{Reason: "query exceeds the encoded size limit"}
-			}
-			if !validQueryKey(key, name == "") {
-				return &api.RequestError{Reason: "query contains an invalid parameter name"}
-			}
-			field, err := encoder.childName(name, key)
+			child, err := encoder.childPath(path, key)
 			if err != nil {
 				return err
 			}
-			if err := encoder.flatten(field, entries.Value(), depth+1); err != nil {
+			if !validQueryKey(key, path == nil) {
+				return &api.RequestError{Reason: "query contains an invalid parameter name"}
+			}
+			if err := encoder.flatten(child, entries.Value(), depth+1); err != nil {
 				return err
 			}
 		}
@@ -106,11 +117,11 @@ func (encoder *queryEncoder) flatten(name string, value reflect.Value, depth int
 			return &api.RequestError{Reason: "query exceeds the pair limit"}
 		}
 		for index := range value.Len() {
-			field, err := encoder.childName(name, strconv.Itoa(index))
+			child, err := encoder.childPath(path, strconv.Itoa(index))
 			if err != nil {
 				return err
 			}
-			if err := encoder.flatten(field, value.Index(index), depth+1); err != nil {
+			if err := encoder.flatten(child, value.Index(index), depth+1); err != nil {
 				return err
 			}
 		}
@@ -120,31 +131,41 @@ func (encoder *queryEncoder) flatten(name string, value reflect.Value, depth int
 		if err != nil {
 			return err
 		}
-		return encoder.addPair(name, text)
+		return encoder.addPair(path, text)
 	}
 }
 
-// childName rejects a nested name before concatenation if its unescaped bytes
-// already exceed the maximum possible encoded query size.
-func (encoder *queryEncoder) childName(parent, key string) (string, error) {
-	if int64(len(parent)) > encoder.maxEncodedBytes || int64(len(key)) > encoder.maxEncodedBytes-int64(len(parent)) {
-		return "", &api.RequestError{Reason: "query exceeds the encoded size limit"}
+// childPath charges every proposed path against a cumulative work budget
+// before key validation or allocation. The path retains a segment reference
+// rather than copying the full parent name for sparse branches.
+func (encoder *queryEncoder) childPath(parent *queryPath, segment string) (*queryPath, error) {
+	segmentLength := int64(len(segment))
+	if segmentLength > encoder.maxEncodedBytes {
+		return nil, &api.RequestError{Reason: "query exceeds the encoded size limit"}
 	}
-	if parent == "" {
-		return key, nil
+	rawLength := segmentLength
+	if parent != nil {
+		if parent.rawLength > encoder.maxEncodedBytes-2 ||
+			segmentLength > encoder.maxEncodedBytes-parent.rawLength-2 {
+			return nil, &api.RequestError{Reason: "query exceeds the encoded size limit"}
+		}
+		rawLength = parent.rawLength + 2 + segmentLength
 	}
-	remaining := encoder.maxEncodedBytes - int64(len(parent)) - int64(len(key))
-	if remaining < 2 {
-		return "", &api.RequestError{Reason: "query exceeds the encoded size limit"}
+	if rawLength > encoder.maxPathWorkBytes-encoder.pathWorkBytes {
+		return nil, &api.RequestError{Reason: "query exceeds the input traversal limit"}
 	}
-	return parent + "[" + key + "]", nil
+	encoder.pathWorkBytes += rawLength
+	return &queryPath{parent: parent, segment: segment, rawLength: rawLength}, nil
 }
 
-// addPair measures the exact RFC 3986 length before escaping either component,
-// then charges the pair and separator before retaining the encoded string.
-func (encoder *queryEncoder) addPair(name, text string) error {
+// addPair measures the exact RFC 3986 length of the segmented name before
+// materializing it, then charges the pair before retaining its encoded form.
+func (encoder *queryEncoder) addPair(path *queryPath, text string) error {
 	if len(encoder.pairs) >= encoder.maxPairs {
 		return &api.RequestError{Reason: "query exceeds the pair limit"}
+	}
+	if path == nil {
+		return &api.RequestError{Reason: "query contains an invalid parameter name"}
 	}
 	remaining := encoder.maxEncodedBytes - encoder.encodedBytes
 	separatorBytes := int64(0)
@@ -155,19 +176,54 @@ func (encoder *queryEncoder) addPair(name, text string) error {
 		return &api.RequestError{Reason: "query exceeds the encoded size limit"}
 	}
 	remaining -= separatorBytes
-	if remaining < 1 {
+	if remaining < 1 || path.rawLength > remaining-1 {
 		return &api.RequestError{Reason: "query exceeds the encoded size limit"}
 	}
-	nameLength, fits := encodedQueryLength(name, remaining-1)
-	if !fits {
-		return &api.RequestError{Reason: "query exceeds the encoded size limit"}
+
+	var segments [maxQueryDepth]*queryPath
+	segmentCount := 0
+	for current := path; current != nil; current = current.parent {
+		if segmentCount >= len(segments) {
+			return &api.RequestError{Reason: "query exceeds the supported nesting depth"}
+		}
+		segments[segmentCount] = current
+		segmentCount++
+	}
+	nameBudget := remaining - 1
+	nameLength := int64(0)
+	for index := segmentCount - 1; index >= 0; index-- {
+		if index != segmentCount-1 {
+			if nameLength > nameBudget-6 {
+				return &api.RequestError{Reason: "query exceeds the encoded size limit"}
+			}
+			nameLength += 6 // The brackets are %5B and %5D on the wire.
+		}
+		segmentLength, fits := encodedQueryLength(segments[index].segment, nameBudget-nameLength)
+		if !fits {
+			return &api.RequestError{Reason: "query exceeds the encoded size limit"}
+		}
+		nameLength += segmentLength
 	}
 	valueLength, fits := encodedQueryLength(text, remaining-nameLength-1)
 	if !fits {
 		return &api.RequestError{Reason: "query exceeds the encoded size limit"}
 	}
 
-	escapedName := escapeQuery(name)
+	if nameLength > math.MaxInt {
+		return &api.RequestError{Reason: "query exceeds the encoded size limit"}
+	}
+	var nameBuilder strings.Builder
+	nameBuilder.Grow(int(nameLength))
+	for index := segmentCount - 1; index >= 0; index-- {
+		if index != segmentCount-1 {
+			nameBuilder.WriteString("%5B")
+		}
+		nameBuilder.WriteString(escapeQuery(segments[index].segment))
+		if index != segmentCount-1 {
+			nameBuilder.WriteString("%5D")
+		}
+	}
+	escapedName := nameBuilder.String()
 	escapedText := escapeQuery(text)
 	if int64(len(escapedName)) != nameLength || int64(len(escapedText)) != valueLength {
 		// Keep the limit safe if the standard library's escaping rules change.

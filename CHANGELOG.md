@@ -6,6 +6,7 @@
 - Redacted client credentials from common formatting, structured logging, and JSON serialization of `Config`.
 - Made the response body limit configurable with a 16 MiB default and an independent JSON token budget before typed decoding.
 - Bounded query parameter count and encoded size before URL escaping, sorting, or joining; each limit can be configured for larger installations.
+- Avoided copying long query paths for omitted branches and bounded cumulative query traversal work.
 - Rejected null success results and incomplete order or payout write receipts as protocol errors with HTTP metadata.
 - Rejected incomplete order, quote, route, and payment reads so malformed success envelopes cannot masquerade as usable results.
 - Checked partner payout methods, previews, payouts, statistics, and account profile identity or money fields before returning successful reads.
