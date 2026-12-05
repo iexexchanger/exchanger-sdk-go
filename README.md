@@ -56,7 +56,9 @@ A public-only client can leave both credential fields empty. Public ping omits c
 
 The SDK uses a configurable timeout and stops at redirects. Its default signed transport uses a fresh HTTP/1.1 connection per request to prevent transparent replay after the request may have been sent. A custom `Transport` must preserve signed requests and their destination and avoid retries after ambiguous failures.
 
-`Config.MaxResponseBytes` bounds each response body before JSON decoding. The default is 128 MiB to accommodate large installation catalogs; set a smaller or larger positive limit to match the installation and your application's memory budget. A response exceeding the limit returns `*api.ProtocolError` with available HTTP metadata.
+`Config.MaxResponseBytes` bounds each response body before JSON decoding. The default is 16 MiB; set a larger positive limit for large installation catalogs only when the application has enough memory. `Config.MaxResponseTokens` defaults to 100,000 JSON collection, key, and value tokens and limits typed decoding of dense responses. A response exceeding either limit returns `*api.ProtocolError` with available HTTP metadata.
+
+Query construction is bounded before URL escaping, sorting, or joining. `Config.MaxQueryPairs` defaults to 1,024 flattened parameters and `Config.MaxQueryBytes` to 64 KiB of encoded query text. Increase either limit only when the installation and its HTTP front end accept larger query strings. Over-limit queries return `*api.RequestError` before a request is sent.
 
 `Config` redacts the bearer token and HMAC secret in `fmt`, `slog`, and JSON diagnostics. JSON serialization intentionally cannot persist credentials: load them from a secret store when constructing a new client. Do not log either exported credential field separately.
 

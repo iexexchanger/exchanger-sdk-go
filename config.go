@@ -29,9 +29,16 @@ type Config struct {
 	// Timeout limits each request, including reading its response. Zero uses 30 seconds.
 	Timeout time.Duration
 	// MaxResponseBytes limits the HTTP response body before JSON decoding. Zero
-	// uses 128 MiB; choose a larger value when an installation returns a larger
+	// uses 16 MiB; choose a larger value when an installation returns a larger
 	// catalog, or a smaller value when the application has a tighter memory budget.
 	MaxResponseBytes int64
+	// MaxResponseTokens limits JSON collection nodes, keys, and values before
+	// any typed response is decoded. Zero uses 100,000 tokens.
+	MaxResponseTokens int64
+	// MaxQueryPairs limits the flattened query parameters. Zero uses 1,024.
+	MaxQueryPairs int
+	// MaxQueryBytes limits the encoded query string. Zero uses 64 KiB.
+	MaxQueryBytes int64
 	// AllowInsecureLoopback permits HTTP for local development on loopback.
 	AllowInsecureLoopback bool
 	// Transport optionally replaces the default HTTP transport. It must be safe
@@ -45,9 +52,11 @@ type Config struct {
 func (config Config) String() string {
 	return fmt.Sprintf(
 		"exchanger.Config{Origin:%q, BearerToken:[redacted], HMACSecret:[redacted], "+
-			"Locale:%q, Timeout:%s, MaxResponseBytes:%d, AllowInsecureLoopback:%t, Transport:%T}",
+			"Locale:%q, Timeout:%s, MaxResponseBytes:%d, MaxResponseTokens:%d, "+
+			"MaxQueryPairs:%d, MaxQueryBytes:%d, AllowInsecureLoopback:%t, Transport:%T}",
 		config.safeField(config.Origin), config.safeField(config.Locale), config.Timeout,
-		config.MaxResponseBytes, config.AllowInsecureLoopback, config.Transport,
+		config.MaxResponseBytes, config.MaxResponseTokens, config.MaxQueryPairs,
+		config.MaxQueryBytes, config.AllowInsecureLoopback, config.Transport,
 	)
 }
 
@@ -73,6 +82,9 @@ func (config Config) MarshalJSON() ([]byte, error) {
 		Locale                string        `json:"Locale"`
 		Timeout               time.Duration `json:"Timeout"`
 		MaxResponseBytes      int64         `json:"MaxResponseBytes"`
+		MaxResponseTokens     int64         `json:"MaxResponseTokens"`
+		MaxQueryPairs         int           `json:"MaxQueryPairs"`
+		MaxQueryBytes         int64         `json:"MaxQueryBytes"`
 		AllowInsecureLoopback bool          `json:"AllowInsecureLoopback"`
 		Transport             string        `json:"Transport"`
 	}{
@@ -82,6 +94,9 @@ func (config Config) MarshalJSON() ([]byte, error) {
 		Locale:                config.safeField(config.Locale),
 		Timeout:               config.Timeout,
 		MaxResponseBytes:      config.MaxResponseBytes,
+		MaxResponseTokens:     config.MaxResponseTokens,
+		MaxQueryPairs:         config.MaxQueryPairs,
+		MaxQueryBytes:         config.MaxQueryBytes,
 		AllowInsecureLoopback: config.AllowInsecureLoopback,
 		Transport:             fmt.Sprintf("%T", config.Transport),
 	})

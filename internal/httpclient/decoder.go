@@ -11,7 +11,8 @@ import (
 	"github.com/iexexchanger/exchanger-sdk-go/api"
 )
 
-const defaultMaxResponseBytes int64 = 128 << 20
+const defaultMaxResponseBytes int64 = 16 << 20
+const defaultMaxResponseTokens int64 = 100_000
 
 // envelope holds the common v3 response fields until a result type is selected.
 type envelope struct {
@@ -29,8 +30,9 @@ type errorPayload struct {
 }
 
 // decode distinguishes a valid API error from a malformed response and a read
-// failure. It retains tracing headers even when a proxy returns a non-API body.
-func decode[T any](response *http.Response, maxResponseBytes int64) (api.Response[T], error) {
+// failure. Byte and token budgets run before typed decoding. It retains
+// tracing headers even when a proxy returns a non-API body.
+func decode[T any](response *http.Response, maxResponseBytes, maxResponseTokens int64) (api.Response[T], error) {
 	var result api.Response[T]
 	metadata := headerMetadata(response)
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
@@ -39,6 +41,9 @@ func decode[T any](response *http.Response, maxResponseBytes int64) (api.Respons
 	}
 	if int64(len(body)) > maxResponseBytes {
 		return result, &api.ProtocolError{Reason: "API response exceeds the size limit", Metadata: metadata}
+	}
+	if !withinJSONTokenLimit(body, maxResponseTokens) {
+		return result, &api.ProtocolError{Reason: "API response exceeds the complexity limit", Metadata: metadata}
 	}
 
 	var decoded envelope
@@ -77,6 +82,54 @@ func decode[T any](response *http.Response, maxResponseBytes int64) (api.Respons
 	default:
 		return result, &api.ProtocolError{Reason: "unexpected API response state or HTTP status", Metadata: metadata}
 	}
+}
+
+// withinJSONTokenLimit counts collection nodes, object keys, and scalar values
+// in JSON bytes without allocating a decoded tree. Syntax is checked afterward.
+// Escaped string content and number digits do not consume additional tokens.
+// This preflight bound runs before a compact array can grow typed metadata or
+// a typed result.
+func withinJSONTokenLimit(raw []byte, limit int64) bool {
+	var tokens int64
+	inString := false
+	inNumber := false
+	escaped := false
+	for _, current := range raw {
+		if inString {
+			switch {
+			case escaped:
+				escaped = false
+			case current == '\\':
+				escaped = true
+			case current == '"':
+				inString = false
+			}
+			continue
+		}
+		if inNumber {
+			switch current {
+			case ',', ']', '}', ' ', '\t', '\r', '\n':
+				inNumber = false
+			default:
+				continue
+			}
+		}
+		switch current {
+		case '"':
+			inString = true
+		case '[', '{', 't', 'f', 'n':
+			// Each opening collection and JSON literal is one value token.
+		case '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
+			inNumber = true
+		default:
+			continue
+		}
+		if tokens >= limit {
+			return false
+		}
+		tokens++
+	}
+	return true
 }
 
 // headerMetadata collects tracing and admission headers before JSON decoding.

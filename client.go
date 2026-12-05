@@ -26,8 +26,8 @@ type Client struct {
 }
 
 // New validates config and constructs a client. A malformed origin, partial
-// credentials, invalid header value, negative timeout, or invalid response
-// limit returns an error.
+// credentials, invalid header value, negative timeout, or invalid response or
+// query limit returns an error.
 func New(config Config) (*Client, error) {
 	origin, err := parseOrigin(config.Origin, config.AllowInsecureLoopback)
 	if err != nil {
@@ -46,6 +46,9 @@ func New(config Config) (*Client, error) {
 	if config.MaxResponseBytes < 0 || config.MaxResponseBytes == math.MaxInt64 {
 		return nil, errors.New("exchanger: maximum response size must be non-negative and below the int64 limit")
 	}
+	if config.MaxResponseTokens < 0 || config.MaxQueryPairs < 0 || config.MaxQueryBytes < 0 {
+		return nil, errors.New("exchanger: response token and query limits must be non-negative")
+	}
 
 	timeout := config.Timeout
 	if timeout == 0 {
@@ -55,7 +58,8 @@ func New(config Config) (*Client, error) {
 	executor := httpclient.New(httpclient.Config{
 		Origin: origin, Token: config.BearerToken, Secret: config.HMACSecret,
 		Locale: config.Locale, Timeout: timeout, Transport: config.Transport,
-		MaxResponseBytes: config.MaxResponseBytes,
+		MaxResponseBytes: config.MaxResponseBytes, MaxResponseTokens: config.MaxResponseTokens,
+		MaxQueryPairs: config.MaxQueryPairs, MaxQueryBytes: config.MaxQueryBytes,
 	})
 
 	return &Client{

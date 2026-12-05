@@ -245,6 +245,9 @@ func TestInvalidConfig(t *testing.T) {
 		{Origin: "https://example.test", Timeout: -time.Second},
 		{Origin: "https://example.test", MaxResponseBytes: -1},
 		{Origin: "https://example.test", MaxResponseBytes: math.MaxInt64},
+		{Origin: "https://example.test", MaxResponseTokens: -1},
+		{Origin: "https://example.test", MaxQueryPairs: -1},
+		{Origin: "https://example.test", MaxQueryBytes: -1},
 	} {
 		if _, err := exchanger.New(config); err == nil {
 			t.Error("accepted invalid client configuration")

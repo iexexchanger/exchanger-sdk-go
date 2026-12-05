@@ -17,13 +17,16 @@ import (
 
 // Config contains the validated settings used by the HTTP executor.
 type Config struct {
-	Origin           url.URL
-	Token            string
-	Secret           string
-	Locale           string
-	Timeout          time.Duration
-	Transport        http.RoundTripper
-	MaxResponseBytes int64
+	Origin            url.URL
+	Token             string
+	Secret            string
+	Locale            string
+	Timeout           time.Duration
+	Transport         http.RoundTripper
+	MaxResponseBytes  int64
+	MaxResponseTokens int64
+	MaxQueryPairs     int
+	MaxQueryBytes     int64
 }
 
 // Executor sends requests to one origin and decodes the common API envelope.
@@ -34,11 +37,21 @@ type Executor struct {
 	privateClient *http.Client
 }
 
-// New constructs an executor. Its default private transport uses fresh HTTP/1.1
-// connections so net/http cannot replay a signed request on a reused connection.
+// New constructs an executor with bounded response and query defaults. Its
+// default private transport uses fresh HTTP/1.1 connections so net/http cannot
+// replay a signed request on a reused connection.
 func New(config Config) *Executor {
 	if config.MaxResponseBytes == 0 {
 		config.MaxResponseBytes = defaultMaxResponseBytes
+	}
+	if config.MaxResponseTokens == 0 {
+		config.MaxResponseTokens = defaultMaxResponseTokens
+	}
+	if config.MaxQueryPairs == 0 {
+		config.MaxQueryPairs = defaultMaxQueryPairs
+	}
+	if config.MaxQueryBytes == 0 {
+		config.MaxQueryBytes = defaultMaxQueryBytes
 	}
 	publicTransport := config.Transport
 	privateTransport := config.Transport
@@ -133,7 +146,8 @@ func Do[T any](ctx context.Context, executor *Executor, operation Request) (api.
 	if err != nil {
 		return result, err
 	}
-	endpoint, err := operationURL(executor.config.Origin, operation.Path, operation.Query)
+	endpoint, err := operationURL(executor.config.Origin, operation.Path, operation.Query,
+		executor.config.MaxQueryPairs, executor.config.MaxQueryBytes)
 	if err != nil {
 		return result, err
 	}
@@ -162,12 +176,12 @@ func Do[T any](ctx context.Context, executor *Executor, operation Request) (api.
 	}
 	defer response.Body.Close()
 
-	return decode[T](response, executor.config.MaxResponseBytes)
+	return decode[T](response, executor.config.MaxResponseBytes, executor.config.MaxResponseTokens)
 }
 
 // operationURL retains pre-escaped path segments and uses the canonical query
 // as the actual URI query so the signed parameters cannot drift from the wire.
-func operationURL(origin url.URL, path string, query api.Query) (url.URL, error) {
+func operationURL(origin url.URL, path string, query api.Query, maxQueryPairs int, maxQueryBytes int64) (url.URL, error) {
 	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") || strings.ContainsAny(path, "?#") {
 		return url.URL{}, &api.RequestError{Reason: "request path must identify an API endpoint"}
 	}
@@ -186,7 +200,7 @@ func operationURL(origin url.URL, path string, query api.Query) (url.URL, error)
 	if origin.EscapedPath() != wirePath {
 		return url.URL{}, &api.RequestError{Reason: "request path must contain escaped segments"}
 	}
-	origin.RawQuery, err = canonicalQuery(query)
+	origin.RawQuery, err = canonicalQueryWithLimits(query, maxQueryPairs, maxQueryBytes)
 	return origin, err
 }
 
