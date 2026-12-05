@@ -203,6 +203,7 @@ func (c *OrdersClient) Statuses(ctx context.Context, options ...api.RequestOptio
 func (c *OrdersClient) List(ctx context.Context, query api.Query, options ...api.RequestOptions) (api.Response[[]Order], error) {
 	response, err := httpclient.Do[[]Order](ctx, c.executor, httpclient.Request{
 		Method: http.MethodGet, Path: ownedOrdersPath, Signed: true, Query: query, Options: api.ResolveOptions(options...),
+		MaxResultItems: httpclient.MaxPageItems,
 	})
 	if err != nil {
 		return response, err

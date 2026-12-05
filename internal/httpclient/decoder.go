@@ -30,9 +30,10 @@ type errorPayload struct {
 }
 
 // decode distinguishes a valid API error from a malformed response and a read
-// failure. Byte and token budgets run before typed decoding. It retains
+// failure. Byte, token, and per-array budgets run before envelope decoding;
+// paginated result arrays are checked again before typed decoding. It retains
 // tracing headers even when a proxy returns a non-API body.
-func decode[T any](response *http.Response, maxResponseBytes, maxResponseTokens int64) (api.Response[T], error) {
+func decode[T any](response *http.Response, maxResponseBytes, maxResponseTokens, maxResponseArrayItems, maxResultItems int64) (api.Response[T], error) {
 	var result api.Response[T]
 	metadata := headerMetadata(response)
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
@@ -44,6 +45,9 @@ func decode[T any](response *http.Response, maxResponseBytes, maxResponseTokens 
 	}
 	if !withinJSONTokenLimit(body, maxResponseTokens) {
 		return result, &api.ProtocolError{Reason: "API response exceeds the complexity limit", Metadata: metadata}
+	}
+	if !withinJSONResponseArrayLimit(body, maxResponseArrayItems) {
+		return result, &api.ProtocolError{Reason: "API response exceeds the array item limit", Metadata: metadata}
 	}
 
 	var decoded envelope
@@ -71,6 +75,9 @@ func decode[T any](response *http.Response, maxResponseBytes, maxResponseTokens 
 	case *decoded.State == 0 && response.StatusCode >= 200 && response.StatusCode < 300 && decoded.Result != nil:
 		if bytes.Equal(bytes.TrimSpace(decoded.Result), []byte("null")) {
 			return result, &api.ProtocolError{Reason: "invalid API result", Metadata: metadata}
+		}
+		if !withinResultItemLimit(decoded.Result, maxResultItems) {
+			return result, &api.ProtocolError{Reason: "API result exceeds the page size limit", Metadata: metadata}
 		}
 		if err := json.Unmarshal(decoded.Result, &result.Result); err != nil {
 			return api.Response[T]{}, &api.ProtocolError{Reason: "invalid API result", Metadata: metadata}

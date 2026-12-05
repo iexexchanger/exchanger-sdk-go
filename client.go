@@ -63,8 +63,8 @@ func New(config Config) (*Client, error) {
 	if config.MaxRequestBytes < 0 || config.MaxRequestBytes == math.MaxInt64 {
 		return nil, errors.New("exchanger: maximum JSON request size must be non-negative and below the int64 limit")
 	}
-	if config.MaxResponseTokens < 0 || config.MaxQueryPairs < 0 || config.MaxQueryBytes < 0 {
-		return nil, errors.New("exchanger: response token and query limits must be non-negative")
+	if config.MaxResponseTokens < 0 || config.MaxResponseArrayItems < 0 || config.MaxQueryPairs < 0 || config.MaxQueryBytes < 0 {
+		return nil, errors.New("exchanger: response complexity and query limits must be non-negative")
 	}
 
 	timeout := config.Timeout
@@ -76,9 +76,10 @@ func New(config Config) (*Client, error) {
 		Origin: origin, Token: config.BearerToken, Secret: config.HMACSecret,
 		Locale: config.Locale, Timeout: timeout, Transport: config.Transport,
 		MaxResponseBytes: config.MaxResponseBytes, MaxResponseTokens: config.MaxResponseTokens,
-		MaxUploadBytes:  config.MaxUploadBytes,
-		MaxRequestBytes: config.MaxRequestBytes,
-		MaxQueryPairs:   config.MaxQueryPairs, MaxQueryBytes: config.MaxQueryBytes,
+		MaxResponseArrayItems: config.MaxResponseArrayItems,
+		MaxUploadBytes:        config.MaxUploadBytes,
+		MaxRequestBytes:       config.MaxRequestBytes,
+		MaxQueryPairs:         config.MaxQueryPairs, MaxQueryBytes: config.MaxQueryBytes,
 	})
 
 	return &Client{

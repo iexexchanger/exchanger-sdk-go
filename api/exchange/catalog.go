@@ -329,6 +329,7 @@ type FieldUploadResult struct {
 func (c *Client) Routes(ctx context.Context, query api.Query, options ...api.RequestOptions) (api.Response[[]Route], error) {
 	response, err := httpclient.Do[[]Route](ctx, c.executor, httpclient.Request{
 		Method: http.MethodGet, Path: routesPath, Signed: true, Query: query, Options: api.ResolveOptions(options...),
+		MaxResultItems: httpclient.MaxPageItems,
 	})
 	if err != nil {
 		return response, err
@@ -348,6 +349,7 @@ func (c *Client) Routes(ctx context.Context, query api.Query, options ...api.Req
 func (c *Client) PaymentSystems(ctx context.Context, query api.Query, options ...api.RequestOptions) (api.Response[[]PaymentSystem], error) {
 	response, err := httpclient.Do[[]PaymentSystem](ctx, c.executor, httpclient.Request{
 		Method: http.MethodGet, Path: exchangePath + "/payment-systems", Signed: true, Query: query, Options: api.ResolveOptions(options...),
+		MaxResultItems: httpclient.MaxPageItems,
 	})
 	if err != nil {
 		return response, err

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/iexexchanger/exchanger-sdk-go/api"
@@ -144,6 +145,38 @@ func TestOrderReadsAllowValidIdentities(t *testing.T) {
 			})
 			if err := operation.call(t.Context(), exchange.NewOrders(executor)); err != nil {
 				t.Fatalf("valid order read failed: %v", err)
+			}
+		})
+	}
+}
+
+// TestOrderListRejectsOversizedPageBeforeValidation enforces the server's
+// 100-item page contract before a compact response can allocate many Orders.
+func TestOrderListRejectsOversizedPageBeforeValidation(t *testing.T) {
+	const order = `{"id":123,"public_id":"public-123"}`
+	for _, test := range []struct {
+		name   string
+		result string
+		want   int
+	}{
+		{name: "exact page", result: "[" + strings.Repeat(order+",", 99) + order + "]", want: 100},
+		{name: "oversized page", result: "[" + strings.Repeat("{},", 100) + "{}]"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			executor := testExecutor(t, func(writer http.ResponseWriter, _ *http.Request) {
+				writeResult(t, writer, http.StatusOK, test.result)
+			})
+			response, err := exchange.NewOrders(executor).List(t.Context(), nil)
+			if test.want > 0 {
+				if err != nil || len(response.Result) != test.want {
+					t.Fatalf("exact page: items=%d, error=%v", len(response.Result), err)
+				}
+				return
+			}
+			protocolError, ok := errors.AsType[*api.ProtocolError](err)
+			if !ok || protocolError.Reason != "API result exceeds the page size limit" ||
+				protocolError.Metadata.RequestID != "test-request" || len(response.Result) != 0 {
+				t.Fatalf("oversized page error = %#v, result items = %d", err, len(response.Result))
 			}
 		})
 	}

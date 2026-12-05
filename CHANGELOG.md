@@ -5,6 +5,7 @@
 - Added nine executable examples covering health checks, catalogs, quotes, orders, partner balances, preflight, and bounded webhook verification.
 - Redacted client credentials from common formatting, structured logging, and JSON serialization of `Config`.
 - Made the response body limit configurable with a 16 MiB default and an independent JSON token budget before typed decoding.
+- Bounded each response array to 10,000 items by default before decoding, with a configurable increase for large unpaginated catalogs, and enforced the API's 100-item limit before allocating paginated typed results.
 - Bounded query parameter count and encoded size before URL escaping, sorting, or joining; each limit can be configured for larger installations.
 - Limited opaque path identifiers to 2 KiB and complete escaped API paths to 8 KiB before building or sending requests.
 - Avoided copying long query paths for omitted branches and bounded cumulative query traversal work.

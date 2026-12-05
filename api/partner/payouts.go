@@ -130,7 +130,7 @@ type PayoutPreviewResult struct {
 // PayoutMethods returns the allowed methods and current payout balance. It
 // reports a protocol error if the response omits exact balance or fee values.
 func (c *Client) PayoutMethods(ctx context.Context, options ...api.RequestOptions) (api.Response[PayoutMethodsResult], error) {
-	response, err := read[PayoutMethodsResult](ctx, c, "/private/partner/payout-methods", nil, options)
+	response, err := read[PayoutMethodsResult](ctx, c, "/private/partner/payout-methods", nil, options, 0)
 	if err != nil {
 		return response, err
 	}
@@ -155,7 +155,7 @@ func (c *Client) PayoutMethods(ctx context.Context, options ...api.RequestOption
 // Payouts lists existing withdrawals with optional filters and pagination.
 // Each returned item must retain its durable identity and exact amounts.
 func (c *Client) Payouts(ctx context.Context, query api.Query, options ...api.RequestOptions) (api.Response[[]Payout], error) {
-	response, err := read[[]Payout](ctx, c, "/private/partner/payouts", query, options)
+	response, err := read[[]Payout](ctx, c, "/private/partner/payouts", query, options, httpclient.MaxPageItems)
 	if err != nil {
 		return response, err
 	}
@@ -173,7 +173,7 @@ func (c *Client) Payouts(ctx context.Context, query api.Query, options ...api.Re
 // payouts may have an empty base currency code, but their identity and exact
 // amount strings must be present.
 func (c *Client) Payout(ctx context.Context, id int64, options ...api.RequestOptions) (api.Response[PayoutResult], error) {
-	response, err := read[PayoutResult](ctx, c, "/private/partner/payouts/"+strconv.FormatInt(id, 10), nil, options)
+	response, err := read[PayoutResult](ctx, c, "/private/partner/payouts/"+strconv.FormatInt(id, 10), nil, options, 0)
 	if err != nil {
 		return response, err
 	}

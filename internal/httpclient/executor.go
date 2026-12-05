@@ -21,18 +21,19 @@ import (
 // Config contains the validated settings used by the HTTP executor. Its
 // diagnostic formatting and serialization intentionally omit all values.
 type Config struct {
-	Origin            url.URL
-	Token             string
-	Secret            string
-	Locale            string
-	Timeout           time.Duration
-	Transport         http.RoundTripper
-	MaxResponseBytes  int64
-	MaxResponseTokens int64
-	MaxUploadBytes    int64
-	MaxRequestBytes   int64
-	MaxQueryPairs     int
-	MaxQueryBytes     int64
+	Origin                url.URL
+	Token                 string
+	Secret                string
+	Locale                string
+	Timeout               time.Duration
+	Transport             http.RoundTripper
+	MaxResponseBytes      int64
+	MaxResponseTokens     int64
+	MaxResponseArrayItems int64
+	MaxUploadBytes        int64
+	MaxRequestBytes       int64
+	MaxQueryPairs         int
+	MaxQueryBytes         int64
 }
 
 const redactedExecutorConfig = "exchanger HTTP configuration"
@@ -80,6 +81,9 @@ func New(config Config) *Executor {
 	}
 	if config.MaxResponseTokens == 0 {
 		config.MaxResponseTokens = defaultMaxResponseTokens
+	}
+	if config.MaxResponseArrayItems == 0 {
+		config.MaxResponseArrayItems = defaultMaxResponseArrayItems
 	}
 	if config.MaxUploadBytes == 0 {
 		config.MaxUploadBytes = defaultMaxUploadBytes
@@ -153,6 +157,9 @@ type Request struct {
 	Body    any
 	File    *api.Upload
 	Options api.RequestOptions
+	// MaxResultItems enforces a documented page size before typed decoding.
+	// Zero leaves the result unrestricted by page size.
+	MaxResultItems int64
 }
 
 const idempotencyHeader = "Idempotency-Key"
@@ -217,7 +224,8 @@ func Do[T any](ctx context.Context, executor *Executor, operation Request) (api.
 	}
 	defer response.Body.Close()
 
-	return decode[T](response, executor.config.MaxResponseBytes, executor.config.MaxResponseTokens)
+	return decode[T](response, executor.config.MaxResponseBytes, executor.config.MaxResponseTokens,
+		executor.config.MaxResponseArrayItems, operation.MaxResultItems)
 }
 
 // withoutRequestURL removes the outbound URL from net/http error wrappers.

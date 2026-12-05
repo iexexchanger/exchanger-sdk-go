@@ -56,11 +56,12 @@ func (c *Client) Profile(ctx context.Context, options ...api.RequestOptions) (ap
 // filters. Order details are visible only to that order's owner.
 func (c *Client) Reviews(ctx context.Context, query api.Query, options ...api.RequestOptions) (api.Response[[]Review], error) {
 	response, err := httpclient.Do[[]Review](ctx, c.executor, httpclient.Request{
-		Method:  http.MethodGet,
-		Path:    "/private/reviews",
-		Signed:  true,
-		Query:   query,
-		Options: api.ResolveOptions(options...),
+		Method:         http.MethodGet,
+		Path:           "/private/reviews",
+		Signed:         true,
+		Query:          query,
+		MaxResultItems: httpclient.MaxPageItems,
+		Options:        api.ResolveOptions(options...),
 	})
 	if err != nil {
 		return response, err

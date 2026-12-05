@@ -35,6 +35,10 @@ type Config struct {
 	// MaxResponseTokens limits JSON collection nodes, keys, and values before
 	// any typed response is decoded. Zero uses 100,000 tokens.
 	MaxResponseTokens int64
+	// MaxResponseArrayItems bounds each response array before envelope or typed
+	// decoding. Zero uses 10,000. Raise it for unpaginated catalogs that
+	// legitimately contain more elements; the byte and token limits still apply.
+	MaxResponseArrayItems int64
 	// MaxUploadBytes limits the original file bytes before multipart framing or
 	// transmission. Zero uses 64 MiB. Increase this only when the
 	// installation permits larger uploads and the caller has enough memory.
@@ -62,10 +66,10 @@ type Config struct {
 func (config Config) String() string {
 	return fmt.Sprintf(
 		"exchanger.Config{Origin:[redacted], BearerToken:[redacted], HMACSecret:[redacted], "+
-			"Locale:[redacted], Timeout:%s, MaxResponseBytes:%d, MaxResponseTokens:%d, MaxUploadBytes:%d, MaxRequestBytes:%d, "+
+			"Locale:[redacted], Timeout:%s, MaxResponseBytes:%d, MaxResponseTokens:%d, MaxResponseArrayItems:%d, MaxUploadBytes:%d, MaxRequestBytes:%d, "+
 			"MaxQueryPairs:%d, MaxQueryBytes:%d, AllowInsecureLoopback:%t, Transport:[redacted]}",
 		config.Timeout,
-		config.MaxResponseBytes, config.MaxResponseTokens, config.MaxUploadBytes, config.MaxRequestBytes, config.MaxQueryPairs,
+		config.MaxResponseBytes, config.MaxResponseTokens, config.MaxResponseArrayItems, config.MaxUploadBytes, config.MaxRequestBytes, config.MaxQueryPairs,
 		config.MaxQueryBytes, config.AllowInsecureLoopback,
 	)
 }
@@ -104,6 +108,7 @@ func (config Config) MarshalJSON() ([]byte, error) {
 		Timeout               time.Duration `json:"Timeout"`
 		MaxResponseBytes      int64         `json:"MaxResponseBytes"`
 		MaxResponseTokens     int64         `json:"MaxResponseTokens"`
+		MaxResponseArrayItems int64         `json:"MaxResponseArrayItems"`
 		MaxUploadBytes        int64         `json:"MaxUploadBytes"`
 		MaxRequestBytes       int64         `json:"MaxRequestBytes"`
 		MaxQueryPairs         int           `json:"MaxQueryPairs"`
@@ -118,6 +123,7 @@ func (config Config) MarshalJSON() ([]byte, error) {
 		Timeout:               config.Timeout,
 		MaxResponseBytes:      config.MaxResponseBytes,
 		MaxResponseTokens:     config.MaxResponseTokens,
+		MaxResponseArrayItems: config.MaxResponseArrayItems,
 		MaxUploadBytes:        config.MaxUploadBytes,
 		MaxRequestBytes:       config.MaxRequestBytes,
 		MaxQueryPairs:         config.MaxQueryPairs,
