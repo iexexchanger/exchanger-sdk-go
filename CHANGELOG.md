@@ -11,6 +11,7 @@
 - Enforced the API's 100-item page maximum before typed decoding for wrapped webhook event, delivery, and order receipt results.
 - Bounded unauthenticated webhook header count, bytes, and event type length before normalization and signature verification.
 - Redacted sensitive request DTOs, query filters, request options, and uploads from routine Go formatting and direct structured log attributes while preserving exact request serialization.
+- Redacted generic JSON serialization of URL queries, request options, and multipart uploads without changing their signed URL, header, or file bytes.
 - Bounded each response array to 10,000 items by default before decoding, with a configurable increase for large unpaginated catalogs, and enforced the API's 100-item limit before allocating paginated typed results.
 - Bounded query parameter count and encoded size before URL escaping, sorting, or joining; each limit can be configured for larger installations.
 - Limited opaque path identifiers to 2 KiB and complete escaped API paths to 8 KiB before building or sending requests.

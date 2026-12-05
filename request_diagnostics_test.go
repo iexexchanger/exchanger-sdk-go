@@ -2,6 +2,7 @@ package exchanger_test
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -27,8 +28,8 @@ func TestRequestDiagnosticsRedactSensitiveFields(t *testing.T) {
 		value    any
 		wireJSON bool
 	}{
-		{name: "query", value: api.Query{"email": marker}, wireJSON: true},
-		{name: "request options", value: api.RequestOptions{IdempotencyKey: marker}, wireJSON: true},
+		{name: "query", value: api.Query{"email": marker}},
+		{name: "request options", value: api.RequestOptions{IdempotencyKey: marker}},
 		{name: "upload", value: api.Upload{Filename: marker, Content: []byte(marker)}},
 		{name: "quote", value: exchange.QuoteRequest{PromoCode: marker}, wireJSON: true},
 		{name: "order", value: exchange.OrderRequest{FromRequisite: marker}, wireJSON: true},
@@ -90,5 +91,43 @@ func TestRequestDiagnosticsRedactSensitiveFields(t *testing.T) {
 	orderJSON, err := (exchange.OrderRequest{FromRequisite: marker}).JSON()
 	if err != nil || !bytes.Contains(orderJSON, []byte(marker)) {
 		t.Fatalf("order recovery JSON lost the exact requisite: %s, error=%v", orderJSON, err)
+	}
+}
+
+// TestNonBodyInputJSONDiagnosticsRedact verifies that generic JSON logging
+// cannot serialize URL filters, header values, or base64-encoded upload bytes.
+func TestNonBodyInputJSONDiagnosticsRedact(t *testing.T) {
+	const marker = "SYNTHETIC_NON_BODY_INPUT_NEVER_LOG"
+	binaryContent := append([]byte{0x00, 0xff, 0x80}, []byte(marker)...)
+	file := api.Upload{
+		Filename: marker, ContentType: "application/octet-stream", Content: binaryContent,
+	}
+	for _, testcase := range []struct {
+		name  string
+		value any
+	}{
+		{name: "query", value: api.Query{"filter": map[string]string{"email": marker}}},
+		{name: "request options", value: api.RequestOptions{
+			CorrelationID: marker, IdempotencyKey: marker,
+		}},
+		{name: "upload", value: file},
+	} {
+		t.Run(testcase.name, func(t *testing.T) {
+			pointer := reflect.New(reflect.TypeOf(testcase.value))
+			pointer.Elem().Set(reflect.ValueOf(testcase.value))
+			for _, value := range []any{testcase.value, pointer.Interface()} {
+				for _, candidate := range []any{value, struct{ Input any }{Input: value}} {
+					encoded, err := json.Marshal(candidate)
+					if err != nil || !bytes.Contains(encoded, []byte("[redacted]")) ||
+						bytes.Contains(encoded, []byte(marker)) ||
+						bytes.Contains(encoded, []byte(base64.StdEncoding.EncodeToString(binaryContent))) {
+						t.Fatalf("JSON diagnostic = %s, error = %v, want redaction", encoded, err)
+					}
+				}
+			}
+		})
+	}
+	if !bytes.Equal(file.Content, binaryContent) {
+		t.Fatal("JSON diagnostics mutated multipart upload content")
 	}
 }

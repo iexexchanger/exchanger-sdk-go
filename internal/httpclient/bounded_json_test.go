@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/iexexchanger/exchanger-sdk-go/api"
 )
 
 // TestRawJSONRequestLimit preserves exact replay bytes at the configured
@@ -266,6 +268,26 @@ func TestJSONPreflightRejectsUnknownMarshalers(t *testing.T) {
 	_, err := MarshalJSONWithLimit(map[string]any{"value": input}, DefaultMaxRequestBytes)
 	if err == nil || !strings.Contains(err.Error(), "unsupported JSON marshaler") || calls.Load() != 0 {
 		t.Fatalf("custom marshaler = %v, invocations = %d", err, calls.Load())
+	}
+}
+
+// TestJSONPreflightRejectsDiagnosticOnlyInputs prevents the redacted JSON of
+// URL, header, and multipart types from becoming an outbound JSON body.
+func TestJSONPreflightRejectsDiagnosticOnlyInputs(t *testing.T) {
+	for _, testcase := range []struct {
+		name  string
+		value any
+	}{
+		{name: "query", value: api.Query{"filter": "synthetic"}},
+		{name: "request options", value: api.RequestOptions{IdempotencyKey: "synthetic-key"}},
+		{name: "upload", value: api.Upload{Filename: "file.bin", Content: []byte("synthetic")}},
+	} {
+		t.Run(testcase.name, func(t *testing.T) {
+			body, err := MarshalJSONWithLimit(map[string]any{"input": testcase.value}, DefaultMaxRequestBytes)
+			if err == nil || !strings.Contains(err.Error(), "unsupported JSON marshaler") || len(body) != 0 {
+				t.Fatalf("diagnostic-only input produced JSON body %s, error = %v", body, err)
+			}
+		})
 	}
 }
 

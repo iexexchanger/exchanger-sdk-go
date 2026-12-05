@@ -115,6 +115,12 @@ func TestDoSignsExactJSON(t *testing.T) {
 			Locale: "ru", CorrelationID: "write-scenario-1", IdempotencyKey: " " + key + " ",
 		},
 	}
+	if diagnostic, err := json.Marshal(operation.Query); err != nil || string(diagnostic) != `"api.Query{[redacted]}"` {
+		t.Fatalf("query diagnostic JSON = %s, error = %v, want redaction before exact wire signing", diagnostic, err)
+	}
+	if diagnostic, err := json.Marshal(operation.Options); err != nil || string(diagnostic) != `"api.RequestOptions{[redacted]}"` {
+		t.Fatalf("request options diagnostic JSON = %s, error = %v, want redaction before exact wire signing", diagnostic, err)
+	}
 	for range 2 {
 		response, err := Do[map[string]api.Decimal](t.Context(), executor, operation)
 		if err != nil {
@@ -140,6 +146,9 @@ func TestDoSignsExactJSON(t *testing.T) {
 // file rather than the multipart boundary.
 func TestDoSignsMultipartFile(t *testing.T) {
 	file := api.Upload{Filename: "screen shot.png", ContentType: "image/png", Content: []byte{0, 1, 0xff}}
+	if diagnostic, err := json.Marshal(file); err != nil || string(diagnostic) != `"api.Upload{[redacted]}"` {
+		t.Fatalf("upload diagnostic JSON = %s, error = %v, want redaction before exact multipart signing", diagnostic, err)
+	}
 	const orderPath = "/private/exchange/orders/smoke%20order%2B7/receipts"
 	executor := requestExecutor(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.EscapedPath() != "/api/v3"+orderPath {
