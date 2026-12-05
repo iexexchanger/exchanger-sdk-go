@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 )
 
 // ErrMissingCredentials is returned before a private request can be sent without credentials.
@@ -18,9 +20,35 @@ type APIError struct {
 	Metadata Metadata
 }
 
-// Error returns the API code and HTTP status for diagnostics.
+// Error returns a bounded, single-line diagnostic with the API code and HTTP
+// status. Code and Message remain unchanged for application error handling.
 func (e *APIError) Error() string {
-	return fmt.Sprintf("exchanger: API error %s (HTTP %d)", e.Code, e.Metadata.HTTPStatus)
+	return fmt.Sprintf("exchanger: API error %s (HTTP %d)", safeDiagnosticCode(e.Code), e.Metadata.HTTPStatus)
+}
+
+const maxDiagnosticCodeRunes = 128
+
+// safeDiagnosticCode escapes control characters and limits work on a server
+// supplied code before it can be interpolated into a line-oriented log.
+func safeDiagnosticCode(code string) string {
+	var prefix strings.Builder
+	runes := 0
+	truncated := false
+	for _, current := range code {
+		if runes == maxDiagnosticCodeRunes {
+			truncated = true
+			break
+		}
+		prefix.WriteRune(current)
+		runes++
+	}
+
+	quoted := strconv.Quote(prefix.String())
+	printable := quoted[1 : len(quoted)-1]
+	if truncated {
+		printable += "..."
+	}
+	return printable
 }
 
 // ProtocolError reports an HTTP response that does not match the API contract.

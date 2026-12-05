@@ -70,6 +70,8 @@ Transport failures retain the underlying cause for `errors.Is` and `errors.As` w
 
 Use `errors.As` with `*api.APIError` for API codes and error details, `*api.ProtocolError` for an invalid API response, and `*api.TransportError` for network failures. Response metadata includes request ID, correlation ID, server timestamp, HTTP status and the original `Retry-After` header when present.
 
+`APIError.Error()` keeps diagnostics on one bounded line even when a server supplies a malformed code. `APIError.Code` and `Message` retain their original values for application handling.
+
 ## Exchange and payment
 
 Use `Exchange()` for payment systems, routes, capabilities, quotes and simulation. Use `Orders()` for preflight, execution, payment instructions, payment status and receipts. Successful calls return typed results and the original result JSON as `RawResult`, except webhook creation and secret rotation receipts, whose raw JSON is omitted to protect the one-time signing secret.
