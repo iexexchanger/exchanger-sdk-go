@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -143,6 +144,115 @@ func TestVerifierBodyLimit(t *testing.T) {
 	}
 	if standard.maxBodyBytes != DefaultWebhookBodyLimit {
 		t.Fatalf("unexpected default body limit: %d", standard.maxBodyBytes)
+	}
+}
+
+// TestVerifierBoundsUnauthenticatedHeaders rejects oversized header maps,
+// names, values, and aggregate bytes before signature verification.
+func TestVerifierBoundsUnauthenticatedHeaders(t *testing.T) {
+	fixture, original := loadFixture(t)
+	verifier, err := NewVerifier(fixture.Secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(fixture.Now, 0)
+
+	longName := "X-" + strings.Repeat("a", maxWebhookHeaderNameBytes-2)
+	longValue := strings.Repeat("v", maxWebhookHeaderValueBytes)
+	for _, testcase := range []struct {
+		name   string
+		mutate func(http.Header)
+	}{
+		{name: "oversized name", mutate: func(headers http.Header) {
+			headers.Set(longName+"a", "v")
+		}},
+		{name: "oversized value", mutate: func(headers http.Header) {
+			headers.Set("X-Padding", longValue+"v")
+		}},
+		{name: "too many fields", mutate: func(headers http.Header) {
+			for index := 0; index <= maxWebhookHeaderFields-len(original); index++ {
+				headers.Set("X-Padding-"+strconv.Itoa(index), "v")
+			}
+		}},
+		{name: "too many values", mutate: func(headers http.Header) {
+			headers["X-Padding"] = make([]string, maxWebhookHeaderValues-len(original)+1)
+		}},
+	} {
+		t.Run(testcase.name, func(t *testing.T) {
+			headers := original.Clone()
+			testcase.mutate(headers)
+			if withinWebhookHeaderLimit(headers) {
+				t.Fatal("oversized headers passed the work budget")
+			}
+			if _, err := verifier.VerifyAt(headers, []byte(fixture.Body), now); !errors.Is(err, ErrInvalidNotification) {
+				t.Fatalf("oversized headers returned %v, want invalid notification", err)
+			}
+		})
+	}
+
+	for _, testcase := range []struct {
+		name  string
+		value string
+	}{
+		{name: "name", value: longName},
+		{name: "value", value: longValue},
+	} {
+		t.Run("exact "+testcase.name+" boundary", func(t *testing.T) {
+			headers := original.Clone()
+			if testcase.name == "name" {
+				headers.Set(testcase.value, "v")
+			} else {
+				headers.Set("X-Padding", testcase.value)
+			}
+			if !withinWebhookHeaderLimit(headers) {
+				t.Fatal("exact header boundary was rejected")
+			}
+			if _, err := verifier.VerifyAt(headers, []byte(fixture.Body), now); err != nil {
+				t.Fatalf("valid signed notification with unrelated header failed: %v", err)
+			}
+		})
+	}
+
+	headers := original.Clone()
+	for index := 0; index < 7; index++ {
+		headers.Set("X-Padding-"+strconv.Itoa(index), longValue)
+	}
+	usedBytes := 0
+	for name, values := range headers {
+		for _, value := range values {
+			usedBytes += len(name) + len(value) + 4
+		}
+	}
+	const finalName = "X-Padding-Final"
+	remaining := maxWebhookHeaderBytes - usedBytes - len(finalName) - 4
+	if remaining < 0 || remaining > maxWebhookHeaderValueBytes {
+		t.Fatalf("aggregate boundary fixture has invalid remainder: %d", remaining)
+	}
+	headers.Set(finalName, strings.Repeat("v", remaining))
+	if !withinWebhookHeaderLimit(headers) {
+		t.Fatal("exact aggregate header boundary was rejected")
+	}
+	if _, err := verifier.VerifyAt(headers, []byte(fixture.Body), now); err != nil {
+		t.Fatalf("valid signed notification at aggregate boundary failed: %v", err)
+	}
+	headers.Set(finalName, strings.Repeat("v", remaining+1))
+	if withinWebhookHeaderLimit(headers) {
+		t.Fatal("aggregate bytes beyond the limit were accepted")
+	}
+}
+
+// TestVerifierBoundsEventType checks the signed event header's own byte limit
+// before its printable-character pattern or HMAC input is constructed.
+func TestVerifierBoundsEventType(t *testing.T) {
+	_, original := loadFixture(t)
+	headers := original.Clone()
+	headers.Set("X-Webhook-Event-Type", strings.Repeat("x", maxWebhookEventTypeBytes))
+	if _, ok := collectSignedHeaders(headers); !ok {
+		t.Fatal("event type at the configured byte boundary was rejected")
+	}
+	headers.Set("X-Webhook-Event-Type", strings.Repeat("x", maxWebhookEventTypeBytes+1))
+	if _, ok := collectSignedHeaders(headers); ok {
+		t.Fatal("oversized event type reached signature processing")
 	}
 }
 

@@ -23,6 +23,15 @@ const maxSafeInteger = 9_007_199_254_740_991
 // limit while reading the HTTP request body.
 const DefaultWebhookBodyLimit = 1 << 20
 
+const (
+	maxWebhookHeaderFields     = 256
+	maxWebhookHeaderValues     = 256
+	maxWebhookHeaderBytes      = 64 << 10
+	maxWebhookHeaderNameBytes  = 256
+	maxWebhookHeaderValueBytes = 8 << 10
+	maxWebhookEventTypeBytes   = 128
+)
+
 var (
 	uuidPattern     = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	typePattern     = regexp.MustCompile(`^[!-~]+$`)
@@ -168,8 +177,13 @@ type signedHeaders struct {
 	signature      string
 }
 
-// collectSignedHeaders rejects repeated or ambiguous case-insensitive headers.
+// collectSignedHeaders rejects repeated or ambiguous case-insensitive headers
+// after bounding unauthenticated names and values before normalization.
 func collectSignedHeaders(headers http.Header) (signedHeaders, bool) {
+	if !withinWebhookHeaderLimit(headers) {
+		return signedHeaders{}, false
+	}
+
 	values := map[string]string{
 		"x-webhook-event-id": "", "x-webhook-event-type": "", "x-webhook-timestamp": "",
 		"x-webhook-attempt": "", "x-webhook-nonce": "", "x-webhook-signature-version": "",
@@ -179,6 +193,9 @@ func collectSignedHeaders(headers http.Header) (signedHeaders, bool) {
 		name = strings.ToLower(name)
 		if previous, required := values[name]; required {
 			if previous != "" || len(candidates) != 1 {
+				return signedHeaders{}, false
+			}
+			if name == "x-webhook-event-type" && len(candidates[0]) > maxWebhookEventTypeBytes {
 				return signedHeaders{}, false
 			}
 			value := strings.Trim(candidates[0], " \t")
@@ -203,6 +220,35 @@ func collectSignedHeaders(headers http.Header) (signedHeaders, bool) {
 	}
 	signed.timestampValue = timestamp
 	return signed, true
+}
+
+// withinWebhookHeaderLimit bounds the number and total size of untrusted
+// header fields before collectSignedHeaders traverses or normalizes them.
+// Each value is charged as a separate wire field with its name and framing.
+func withinWebhookHeaderLimit(headers http.Header) bool {
+	if len(headers) > maxWebhookHeaderFields {
+		return false
+	}
+
+	totalValues := 0
+	totalBytes := 0
+	for name, candidates := range headers {
+		if len(name) == 0 || len(name) > maxWebhookHeaderNameBytes ||
+			len(candidates) > maxWebhookHeaderValues-totalValues {
+			return false
+		}
+		totalValues += len(candidates)
+		for _, value := range candidates {
+			if len(value) > maxWebhookHeaderValueBytes {
+				return false
+			}
+			totalBytes += len(name) + len(value) + 4 // ': ' and CRLF.
+			if totalBytes > maxWebhookHeaderBytes {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // positiveNumber parses a positive canonical decimal within the interoperable integer range.

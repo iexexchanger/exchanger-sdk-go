@@ -9,6 +9,8 @@
 - Restricted opt-in plaintext origins to numeric loopback IP addresses so DNS resolution cannot redirect signed requests away from the local machine.
 - Bounded configured and per-request locale headers to 64 ASCII bytes and validated optional headers before JSON encoding or upload hashing.
 - Enforced the API's 100-item page maximum before typed decoding for wrapped webhook event, delivery, and order receipt results.
+- Bounded unauthenticated webhook header count, bytes, and event type length before normalization and signature verification.
+- Redacted sensitive request DTOs, query filters, request options, and uploads from routine Go formatting and direct structured log attributes while preserving exact request serialization.
 - Bounded each response array to 10,000 items by default before decoding, with a configurable increase for large unpaginated catalogs, and enforced the API's 100-item limit before allocating paginated typed results.
 - Bounded query parameter count and encoded size before URL escaping, sorting, or joining; each limit can be configured for larger installations.
 - Limited opaque path identifiers to 2 KiB and complete escaped API paths to 8 KiB before building or sending requests.
