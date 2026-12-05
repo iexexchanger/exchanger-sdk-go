@@ -1,0 +1,116 @@
+# iEXExchanger Go SDK
+
+HTTP client for all 79 iEXExchanger v3 API operations and incoming v2 webhooks. Requires Go 1.26 or later. [Operations by public method](testdata/contract/coverage.json) · [Russian quickstart](docs/quickstart.ru.md)
+
+## Install
+
+```sh
+go get github.com/iexexchanger/exchanger-sdk-go@main
+```
+
+## Check API availability
+
+Use the installation origin, for example `https://exchange.example`. The SDK adds the `/api/v3` prefix. Construct a client once and share it across requests.
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+	"os"
+
+	exchanger "github.com/iexexchanger/exchanger-sdk-go"
+)
+
+func main() {
+	client, err := exchanger.New(exchanger.Config{
+		Origin:      os.Getenv("IEX_SDK_ORIGIN"),
+		BearerToken: os.Getenv("IEX_SDK_BEARER_TOKEN"),
+		HMACSecret:  os.Getenv("IEX_SDK_HMAC_SECRET"),
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	ctx := context.Background()
+	public, err := client.Platform().Ping(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	private, err := client.Platform().PrivatePing(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	log.Printf("public status=%s, private status=%s, site=%s, server time=%s, request=%s",
+		public.Result.Status, private.Result.Status, private.Result.SiteName,
+		private.Result.Time, private.Metadata.RequestID)
+}
+```
+
+A public-only client can leave both credential fields empty. Public ping omits credentials even when they are configured. Private ping pairs the Bearer token with a fresh HMAC v2 signature. For local sandbox use set `AllowInsecureLoopback` to enable HTTP on a loopback origin.
+
+The SDK uses a configurable timeout and stops at redirects. Its default signed transport uses a fresh HTTP/1.1 connection per request to prevent transparent replay after the request may have been sent. A custom `Transport` must preserve signed requests and their destination and avoid retries after ambiguous failures.
+
+Use `errors.As` with `*api.APIError` for API codes and error details, `*api.ProtocolError` for an invalid API response, and `*api.TransportError` for network failures. Response metadata includes request ID, correlation ID, server timestamp, HTTP status and the original `Retry-After` header when present.
+
+## Exchange and payment
+
+Use `Exchange()` for payment systems, routes, capabilities, quotes and simulation. Use `Orders()` for preflight, execution, payment instructions, payment status and receipts. Each successful call returns a typed result and the original result JSON as `RawResult`.
+
+```go
+quoteInput := exchange.QuoteRequest{RouteID: routeID, Amount: "10"}
+quote, err := client.Exchange().Quote(ctx, quoteInput)
+if err != nil {
+    return err
+}
+
+input := exchange.OrderRequest{
+    QuoteRequest: quoteInput, Snapshot: quote.Result.Snapshot,
+    FromRequisite: fromRequisite, ToRequisite: toRequisite,
+}
+preflight, err := client.Orders().Preflight(ctx, input)
+if err != nil {
+    return err
+}
+if !preflight.Result.Preflight.CanCreateOrder {
+    return errors.New("preflight declined the order")
+}
+
+body, err := input.JSON()
+if err != nil {
+    return err
+}
+// Persist body and operationKey together before calling CreateRaw.
+created, err := client.Orders().CreateRaw(ctx, body, operationKey)
+```
+
+Import `github.com/iexexchanger/exchanger-sdk-go/api/exchange` for exchange models. Reuse the saved body and key after an ambiguous failure. For receipts, reuse the exact file bytes, filename and media type. `Metadata.IdempotencyReplayed` identifies a replay even when the saved response body still contains the original operation flags. Payment confirmation and provider-confirmed payment are separate fields.
+
+Pass `api.Query` with nested filters to list operations. With cursor pagination, retain the filters and sort and use the server's `Metadata.Pagination.NextCursor`. Receipts return their own after-ID continuation. Use `api.RequestOptions` for a per-request locale, correlation ID, or an optional write key.
+
+## Verification, partner and webhooks
+
+- `Verification()` handles order, identity and card verification, including one-file upload intents.
+- `Partner()` handles balance, exchanges, referrals and payouts. An omitted payout amount selects the available balance. Supply an exact decimal string and a durable operation key when recording a payout for a specific amount.
+- `Account()` exposes the integration's customer profile and reviews.
+- `Webhooks()` manages subscriptions and delivery history. For incoming events, construct `webhooks.NewVerifier(secret)` from `api/webhooks` with the subscription secret. Pass the original headers and raw body to `Verify`, then persist the event ID to deduplicate deliveries.
+- `Platform()` exposes scopes, usage, health and the published contracts and schemas.
+
+## Tests
+
+```sh
+go vet ./...
+go test ./...
+go test -race ./...
+```
+
+To verify real HTTP responses, set `IEX_SDK_TEST_ORIGIN`, `IEX_SDK_TEST_BEARER_TOKEN` and `IEX_SDK_TEST_HMAC_SECRET` through a local secret source for your test installation. The smoke test checks one anonymous and two signed pings.
+
+```sh
+go test -run '^TestLivePing$' -count=1 -v .
+```
+
+The test fixtures record the OpenAPI contract version and the operation registry checksum in `testdata/contract/source.json`.

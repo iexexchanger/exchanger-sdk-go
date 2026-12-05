@@ -1,0 +1,10 @@
+.env
+.env.*
+*.test
+coverage.out
+AGENTS.md
+AGENTS.override.md
+.DS_Store
+*.pem
+*.key
+*-credentials.json

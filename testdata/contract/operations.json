@@ -1,0 +1,1199 @@
+{
+    "getPing": {
+        "area": "platform",
+        "method": "GET",
+        "path": "/ping",
+        "sample_path": "/ping",
+        "path_parameters": {},
+        "signed": false,
+        "scopes": [],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPublicContracts": {
+        "area": "platform",
+        "method": "GET",
+        "path": "/public/contracts",
+        "sample_path": "/public/contracts",
+        "path_parameters": {},
+        "signed": false,
+        "scopes": [],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPublicContractsByContract": {
+        "area": "platform",
+        "method": "GET",
+        "path": "/public/contracts/{contract}",
+        "sample_path": "/public/contracts/sdk-fixture",
+        "path_parameters": {
+            "contract": "sdk-fixture"
+        },
+        "signed": false,
+        "scopes": [],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPublicSchemas": {
+        "area": "platform",
+        "method": "GET",
+        "path": "/public/schemas",
+        "sample_path": "/public/schemas",
+        "path_parameters": {},
+        "signed": false,
+        "scopes": [],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPublicSchemasBySchema": {
+        "area": "platform",
+        "method": "GET",
+        "path": "/public/schemas/{schema}",
+        "sample_path": "/public/schemas/sdk-fixture",
+        "path_parameters": {
+            "schema": "sdk-fixture"
+        },
+        "signed": false,
+        "scopes": [],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivatePing": {
+        "area": "platform",
+        "method": "GET",
+        "path": "/private/ping",
+        "sample_path": "/private/ping",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateHealthClient": {
+        "area": "platform",
+        "method": "GET",
+        "path": "/private/health/client",
+        "sample_path": "/private/health/client",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:client:health:read",
+            "public-api:client:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateContracts": {
+        "area": "platform",
+        "method": "GET",
+        "path": "/private/contracts",
+        "sample_path": "/private/contracts",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:contracts:read",
+            "public-api:scopes:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateContractsByContract": {
+        "area": "platform",
+        "method": "GET",
+        "path": "/private/contracts/{contract}",
+        "sample_path": "/private/contracts/sdk-fixture",
+        "path_parameters": {
+            "contract": "sdk-fixture"
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:contracts:read",
+            "public-api:scopes:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateSchemas": {
+        "area": "platform",
+        "method": "GET",
+        "path": "/private/schemas",
+        "sample_path": "/private/schemas",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:schemas:read",
+            "public-api:contracts:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateSchemasBySchema": {
+        "area": "platform",
+        "method": "GET",
+        "path": "/private/schemas/{schema}",
+        "sample_path": "/private/schemas/sdk-fixture",
+        "path_parameters": {
+            "schema": "sdk-fixture"
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:schemas:read",
+            "public-api:contracts:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPublicOrdersStatuses": {
+        "area": "exchange",
+        "method": "GET",
+        "path": "/public/orders/statuses",
+        "sample_path": "/public/orders/statuses",
+        "path_parameters": {},
+        "signed": false,
+        "scopes": [],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateScopes": {
+        "area": "platform",
+        "method": "GET",
+        "path": "/private/scopes",
+        "sample_path": "/private/scopes",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:scopes:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateUsage": {
+        "area": "platform",
+        "method": "GET",
+        "path": "/private/usage",
+        "sample_path": "/private/usage",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:usage:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateWebhooks": {
+        "area": "webhooks",
+        "method": "GET",
+        "path": "/private/webhooks",
+        "sample_path": "/private/webhooks",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:webhooks:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "postPrivateWebhooks": {
+        "area": "webhooks",
+        "method": "POST",
+        "path": "/private/webhooks",
+        "sample_path": "/private/webhooks",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:webhooks:write"
+        ],
+        "content_type": "application/json",
+        "body_required": true,
+        "requires_key": false
+    },
+    "postPrivateWebhooksTest": {
+        "area": "webhooks",
+        "method": "POST",
+        "path": "/private/webhooks/test",
+        "sample_path": "/private/webhooks/test",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:webhooks:write"
+        ],
+        "content_type": "application/json",
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateWebhooksEvents": {
+        "area": "webhooks",
+        "method": "GET",
+        "path": "/private/webhooks/events",
+        "sample_path": "/private/webhooks/events",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:webhooks:deliveries:read",
+            "public-api:webhooks:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateWebhooksEventsByEvent": {
+        "area": "webhooks",
+        "method": "GET",
+        "path": "/private/webhooks/events/{event}",
+        "sample_path": "/private/webhooks/events/70df4c90-2e0c-4f51-bf22-675fb00c6210",
+        "path_parameters": {
+            "event": "70df4c90-2e0c-4f51-bf22-675fb00c6210"
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:webhooks:deliveries:read",
+            "public-api:webhooks:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateWebhooksDeliveries": {
+        "area": "webhooks",
+        "method": "GET",
+        "path": "/private/webhooks/deliveries",
+        "sample_path": "/private/webhooks/deliveries",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:webhooks:deliveries:read",
+            "public-api:webhooks:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateWebhooksDeliveriesByDelivery": {
+        "area": "webhooks",
+        "method": "GET",
+        "path": "/private/webhooks/deliveries/{delivery}",
+        "sample_path": "/private/webhooks/deliveries/70df4c90-2e0c-4f51-bf22-675fb00c6210",
+        "path_parameters": {
+            "delivery": "70df4c90-2e0c-4f51-bf22-675fb00c6210"
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:webhooks:deliveries:read",
+            "public-api:webhooks:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "postPrivateWebhooksDeliveriesByDeliveryRetry": {
+        "area": "webhooks",
+        "method": "POST",
+        "path": "/private/webhooks/deliveries/{delivery}/retry",
+        "sample_path": "/private/webhooks/deliveries/70df4c90-2e0c-4f51-bf22-675fb00c6210/retry",
+        "path_parameters": {
+            "delivery": "70df4c90-2e0c-4f51-bf22-675fb00c6210"
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:webhooks:deliveries:retry",
+            "public-api:webhooks:write"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateWebhooksByWebhook": {
+        "area": "webhooks",
+        "method": "GET",
+        "path": "/private/webhooks/{webhook}",
+        "sample_path": "/private/webhooks/70df4c90-2e0c-4f51-bf22-675fb00c6210",
+        "path_parameters": {
+            "webhook": "70df4c90-2e0c-4f51-bf22-675fb00c6210"
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:webhooks:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "patchPrivateWebhooksByWebhook": {
+        "area": "webhooks",
+        "method": "PATCH",
+        "path": "/private/webhooks/{webhook}",
+        "sample_path": "/private/webhooks/70df4c90-2e0c-4f51-bf22-675fb00c6210",
+        "path_parameters": {
+            "webhook": "70df4c90-2e0c-4f51-bf22-675fb00c6210"
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:webhooks:write"
+        ],
+        "content_type": "application/json",
+        "body_required": true,
+        "requires_key": false
+    },
+    "deletePrivateWebhooksByWebhook": {
+        "area": "webhooks",
+        "method": "DELETE",
+        "path": "/private/webhooks/{webhook}",
+        "sample_path": "/private/webhooks/70df4c90-2e0c-4f51-bf22-675fb00c6210",
+        "path_parameters": {
+            "webhook": "70df4c90-2e0c-4f51-bf22-675fb00c6210"
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:webhooks:write"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "postPrivateWebhooksByWebhookRotateSecret": {
+        "area": "webhooks",
+        "method": "POST",
+        "path": "/private/webhooks/{webhook}/rotate-secret",
+        "sample_path": "/private/webhooks/70df4c90-2e0c-4f51-bf22-675fb00c6210/rotate-secret",
+        "path_parameters": {
+            "webhook": "70df4c90-2e0c-4f51-bf22-675fb00c6210"
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:webhooks:write"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateClient": {
+        "area": "account",
+        "method": "GET",
+        "path": "/private/client",
+        "sample_path": "/private/client",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:client:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateExchangePaymentSystems": {
+        "area": "exchange",
+        "method": "GET",
+        "path": "/private/exchange/payment-systems",
+        "sample_path": "/private/exchange/payment-systems",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:exchange:routes:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateExchangeRoutes": {
+        "area": "exchange",
+        "method": "GET",
+        "path": "/private/exchange/routes",
+        "sample_path": "/private/exchange/routes",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:exchange:routes:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateExchangeRoutesByRoute": {
+        "area": "exchange",
+        "method": "GET",
+        "path": "/private/exchange/routes/{route}",
+        "sample_path": "/private/exchange/routes/101",
+        "path_parameters": {
+            "route": 101
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:exchange:routes:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateExchangeRoutesDetails": {
+        "area": "exchange",
+        "method": "GET",
+        "path": "/private/exchange/routes/details",
+        "sample_path": "/private/exchange/routes/details",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:exchange:routes:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateExchangeRoutesByRouteDetails": {
+        "area": "exchange",
+        "method": "GET",
+        "path": "/private/exchange/routes/{route}/details",
+        "sample_path": "/private/exchange/routes/101/details",
+        "path_parameters": {
+            "route": 101
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:exchange:routes:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateExchangeRoutesByRouteCapabilities": {
+        "area": "exchange",
+        "method": "GET",
+        "path": "/private/exchange/routes/{route}/capabilities",
+        "sample_path": "/private/exchange/routes/101/capabilities",
+        "path_parameters": {
+            "route": 101
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:exchange:capabilities:read",
+            "public-api:exchange:routes:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateExchangeRoutesByFromByToDetails": {
+        "area": "exchange",
+        "method": "GET",
+        "path": "/private/exchange/routes/{from}/{to}/details",
+        "sample_path": "/private/exchange/routes/101/101/details",
+        "path_parameters": {
+            "from": 101,
+            "to": 101
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:exchange:routes:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateExchangeRoutesByFromByToCapabilities": {
+        "area": "exchange",
+        "method": "GET",
+        "path": "/private/exchange/routes/{from}/{to}/capabilities",
+        "sample_path": "/private/exchange/routes/101/101/capabilities",
+        "path_parameters": {
+            "from": 101,
+            "to": 101
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:exchange:capabilities:read",
+            "public-api:exchange:routes:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "postPrivateExchangeQuotes": {
+        "area": "exchange",
+        "method": "POST",
+        "path": "/private/exchange/quotes",
+        "sample_path": "/private/exchange/quotes",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:exchange:quotes:read"
+        ],
+        "content_type": "application/json",
+        "body_required": true,
+        "requires_key": false
+    },
+    "postPrivateExchangeOrdersPreflight": {
+        "area": "exchange",
+        "method": "POST",
+        "path": "/private/exchange/orders/preflight",
+        "sample_path": "/private/exchange/orders/preflight",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:exchange:preflight:read",
+            "public-api:exchange:quotes:read"
+        ],
+        "content_type": "application/json",
+        "body_required": true,
+        "requires_key": false
+    },
+    "postPrivateExchangeOrders": {
+        "area": "exchange",
+        "method": "POST",
+        "path": "/private/exchange/orders",
+        "sample_path": "/private/exchange/orders",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:exchange:orders:create"
+        ],
+        "content_type": "application/json",
+        "body_required": true,
+        "requires_key": true
+    },
+    "getPrivateExchangeOrdersByOrder": {
+        "area": "exchange",
+        "method": "GET",
+        "path": "/private/exchange/orders/{order}",
+        "sample_path": "/private/exchange/orders/sdk-fixture",
+        "path_parameters": {
+            "order": "sdk-fixture"
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:orders:detail:read",
+            "public-api:orders:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "deletePrivateExchangeOrdersByOrder": {
+        "area": "exchange",
+        "method": "DELETE",
+        "path": "/private/exchange/orders/{order}",
+        "sample_path": "/private/exchange/orders/sdk-fixture",
+        "path_parameters": {
+            "order": "sdk-fixture"
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:exchange:orders:cancel"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateExchangeOrdersByOrderStatus": {
+        "area": "exchange",
+        "method": "GET",
+        "path": "/private/exchange/orders/{order}/status",
+        "sample_path": "/private/exchange/orders/sdk-fixture/status",
+        "path_parameters": {
+            "order": "sdk-fixture"
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:orders:detail:read",
+            "public-api:orders:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateExchangeOrdersByOrderActions": {
+        "area": "exchange",
+        "method": "GET",
+        "path": "/private/exchange/orders/{order}/actions",
+        "sample_path": "/private/exchange/orders/sdk-fixture/actions",
+        "path_parameters": {
+            "order": "sdk-fixture"
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:exchange:orders:actions:read",
+            "public-api:orders:detail:read",
+            "public-api:orders:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "postPrivateExchangeOrdersByOrderConfirm": {
+        "area": "exchange",
+        "method": "POST",
+        "path": "/private/exchange/orders/{order}/confirm",
+        "sample_path": "/private/exchange/orders/sdk-fixture/confirm",
+        "path_parameters": {
+            "order": "sdk-fixture"
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:exchange:orders:confirm"
+        ],
+        "content_type": "application/json",
+        "body_required": true,
+        "requires_key": false
+    },
+    "postPrivateExchangeOrdersByOrderCancel": {
+        "area": "exchange",
+        "method": "POST",
+        "path": "/private/exchange/orders/{order}/cancel",
+        "sample_path": "/private/exchange/orders/sdk-fixture/cancel",
+        "path_parameters": {
+            "order": "sdk-fixture"
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:exchange:orders:cancel"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateExchangeOrdersByOrderPaymentInstructions": {
+        "area": "exchange",
+        "method": "GET",
+        "path": "/private/exchange/orders/{order}/payment-instructions",
+        "sample_path": "/private/exchange/orders/sdk-fixture/payment-instructions",
+        "path_parameters": {
+            "order": "sdk-fixture"
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:exchange:payment-instructions:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "postPrivateExchangeOrdersByOrderPaymentInstructions": {
+        "area": "exchange",
+        "method": "POST",
+        "path": "/private/exchange/orders/{order}/payment-instructions",
+        "sample_path": "/private/exchange/orders/sdk-fixture/payment-instructions",
+        "path_parameters": {
+            "order": "sdk-fixture"
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:exchange:payment-instructions:write"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateExchangeOrdersByOrderVerifications": {
+        "area": "verification",
+        "method": "GET",
+        "path": "/private/exchange/orders/{order}/verifications",
+        "sample_path": "/private/exchange/orders/sdk-fixture/verifications",
+        "path_parameters": {
+            "order": "sdk-fixture"
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:verifications:read",
+            "public-api:orders:detail:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "postPrivateExchangeOrdersByOrderVerificationsSubmit": {
+        "area": "verification",
+        "method": "POST",
+        "path": "/private/exchange/orders/{order}/verifications/submit",
+        "sample_path": "/private/exchange/orders/sdk-fixture/verifications/submit",
+        "path_parameters": {
+            "order": "sdk-fixture"
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:verifications:write"
+        ],
+        "content_type": "application/json",
+        "body_required": true,
+        "requires_key": false
+    },
+    "postPrivateFilesUploadIntents": {
+        "area": "verification",
+        "method": "POST",
+        "path": "/private/files/upload-intents",
+        "sample_path": "/private/files/upload-intents",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:files:write"
+        ],
+        "content_type": "application/json",
+        "body_required": true,
+        "requires_key": false
+    },
+    "getPrivateFilesUploadIntentsByIntent": {
+        "area": "verification",
+        "method": "GET",
+        "path": "/private/files/upload-intents/{intent}",
+        "sample_path": "/private/files/upload-intents/70df4c90-2e0c-4f51-bf22-675fb00c6210",
+        "path_parameters": {
+            "intent": "70df4c90-2e0c-4f51-bf22-675fb00c6210"
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:files:read",
+            "public-api:files:write"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "postPrivateFilesUploadIntentsByIntentCommit": {
+        "area": "verification",
+        "method": "POST",
+        "path": "/private/files/upload-intents/{intent}/commit",
+        "sample_path": "/private/files/upload-intents/70df4c90-2e0c-4f51-bf22-675fb00c6210/commit",
+        "path_parameters": {
+            "intent": "70df4c90-2e0c-4f51-bf22-675fb00c6210"
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:files:write"
+        ],
+        "content_type": "multipart/form-data",
+        "body_required": true,
+        "requires_key": false
+    },
+    "getPrivateVerificationsRequirements": {
+        "area": "verification",
+        "method": "GET",
+        "path": "/private/verifications/requirements",
+        "sample_path": "/private/verifications/requirements",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:verifications:read",
+            "public-api:exchange:routes:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateVerificationsIdentity": {
+        "area": "verification",
+        "method": "GET",
+        "path": "/private/verifications/identity",
+        "sample_path": "/private/verifications/identity",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:verifications:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "postPrivateVerificationsIdentity": {
+        "area": "verification",
+        "method": "POST",
+        "path": "/private/verifications/identity",
+        "sample_path": "/private/verifications/identity",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:verifications:write"
+        ],
+        "content_type": "application/json",
+        "body_required": true,
+        "requires_key": false
+    },
+    "getPrivateVerificationsIdentityByVerification": {
+        "area": "verification",
+        "method": "GET",
+        "path": "/private/verifications/identity/{verification}",
+        "sample_path": "/private/verifications/identity/sdk-fixture",
+        "path_parameters": {
+            "verification": "sdk-fixture"
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:verifications:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateVerificationsIdentityByVerificationActions": {
+        "area": "verification",
+        "method": "GET",
+        "path": "/private/verifications/identity/{verification}/actions",
+        "sample_path": "/private/verifications/identity/sdk-fixture/actions",
+        "path_parameters": {
+            "verification": "sdk-fixture"
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:verifications:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "postPrivateVerificationsCards": {
+        "area": "verification",
+        "method": "POST",
+        "path": "/private/verifications/cards",
+        "sample_path": "/private/verifications/cards",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:verifications:write"
+        ],
+        "content_type": "application/json",
+        "body_required": true,
+        "requires_key": false
+    },
+    "getPrivateVerificationsCardsByVerification": {
+        "area": "verification",
+        "method": "GET",
+        "path": "/private/verifications/cards/{verification}",
+        "sample_path": "/private/verifications/cards/sdk-fixture",
+        "path_parameters": {
+            "verification": "sdk-fixture"
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:verifications:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateVerificationsCardsByVerificationActions": {
+        "area": "verification",
+        "method": "GET",
+        "path": "/private/verifications/cards/{verification}/actions",
+        "sample_path": "/private/verifications/cards/sdk-fixture/actions",
+        "path_parameters": {
+            "verification": "sdk-fixture"
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:verifications:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "postPrivateSandboxExchangeOrdersSimulate": {
+        "area": "exchange",
+        "method": "POST",
+        "path": "/private/sandbox/exchange/orders/simulate",
+        "sample_path": "/private/sandbox/exchange/orders/simulate",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:sandbox:run"
+        ],
+        "content_type": "application/json",
+        "body_required": true,
+        "requires_key": false
+    },
+    "getPrivateReviews": {
+        "area": "account",
+        "method": "GET",
+        "path": "/private/reviews",
+        "sample_path": "/private/reviews",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:reviews:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "postPrivateReviews": {
+        "area": "account",
+        "method": "POST",
+        "path": "/private/reviews",
+        "sample_path": "/private/reviews",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:reviews:write"
+        ],
+        "content_type": "application/json",
+        "body_required": true,
+        "requires_key": false
+    },
+    "getPrivateOrdersStatuses": {
+        "area": "exchange",
+        "method": "GET",
+        "path": "/private/orders/statuses",
+        "sample_path": "/private/orders/statuses",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:orders:statuses:read",
+            "public-api:orders:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateOrders": {
+        "area": "exchange",
+        "method": "GET",
+        "path": "/private/orders",
+        "sample_path": "/private/orders",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:orders:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateOrdersByOrder": {
+        "area": "exchange",
+        "method": "GET",
+        "path": "/private/orders/{order}",
+        "sample_path": "/private/orders/sdk-fixture",
+        "path_parameters": {
+            "order": "sdk-fixture"
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:orders:detail:read",
+            "public-api:orders:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivatePartner": {
+        "area": "partner",
+        "method": "GET",
+        "path": "/private/partner",
+        "sample_path": "/private/partner",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:partner:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivatePartnerStatistics": {
+        "area": "partner",
+        "method": "GET",
+        "path": "/private/partner/statistics",
+        "sample_path": "/private/partner/statistics",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:partner:statistics:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivatePartnerReferrals": {
+        "area": "partner",
+        "method": "GET",
+        "path": "/private/partner/referrals",
+        "sample_path": "/private/partner/referrals",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:partner:referrals:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivatePartnerExchanges": {
+        "area": "partner",
+        "method": "GET",
+        "path": "/private/partner/exchanges",
+        "sample_path": "/private/partner/exchanges",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:partner:exchanges:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivatePartnerPayoutMethods": {
+        "area": "partner",
+        "method": "GET",
+        "path": "/private/partner/payout-methods",
+        "sample_path": "/private/partner/payout-methods",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:partner:payouts:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivatePartnerPayouts": {
+        "area": "partner",
+        "method": "GET",
+        "path": "/private/partner/payouts",
+        "sample_path": "/private/partner/payouts",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:partner:payouts:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "postPrivatePartnerPayouts": {
+        "area": "partner",
+        "method": "POST",
+        "path": "/private/partner/payouts",
+        "sample_path": "/private/partner/payouts",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:partner:payouts:create"
+        ],
+        "content_type": "application/json",
+        "body_required": true,
+        "requires_key": true
+    },
+    "postPrivatePartnerPayoutsPreview": {
+        "area": "partner",
+        "method": "POST",
+        "path": "/private/partner/payouts/preview",
+        "sample_path": "/private/partner/payouts/preview",
+        "path_parameters": {},
+        "signed": true,
+        "scopes": [
+            "public-api:partner:payouts:read"
+        ],
+        "content_type": "application/json",
+        "body_required": true,
+        "requires_key": false
+    },
+    "getPrivatePartnerPayoutsByPayout": {
+        "area": "partner",
+        "method": "GET",
+        "path": "/private/partner/payouts/{payout}",
+        "sample_path": "/private/partner/payouts/101",
+        "path_parameters": {
+            "payout": 101
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:partner:payouts:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateExchangeOrdersByOrderStatusSummary": {
+        "area": "exchange",
+        "method": "GET",
+        "path": "/private/exchange/orders/{order}/status-summary",
+        "sample_path": "/private/exchange/orders/sdk-fixture/status-summary",
+        "path_parameters": {
+            "order": "sdk-fixture"
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:orders:detail:read",
+            "public-api:orders:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateExchangeOrdersByOrderPaymentStatus": {
+        "area": "exchange",
+        "method": "GET",
+        "path": "/private/exchange/orders/{order}/payment-status",
+        "sample_path": "/private/exchange/orders/sdk-fixture/payment-status",
+        "path_parameters": {
+            "order": "sdk-fixture"
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:exchange:payment-instructions:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "getPrivateExchangeOrdersByOrderReceipts": {
+        "area": "exchange",
+        "method": "GET",
+        "path": "/private/exchange/orders/{order}/receipts",
+        "sample_path": "/private/exchange/orders/sdk-fixture/receipts",
+        "path_parameters": {
+            "order": "sdk-fixture"
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:files:read"
+        ],
+        "content_type": null,
+        "body_required": false,
+        "requires_key": false
+    },
+    "postPrivateExchangeOrdersByOrderReceipts": {
+        "area": "exchange",
+        "method": "POST",
+        "path": "/private/exchange/orders/{order}/receipts",
+        "sample_path": "/private/exchange/orders/sdk-fixture/receipts",
+        "path_parameters": {
+            "order": "sdk-fixture"
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:files:write"
+        ],
+        "content_type": "multipart/form-data",
+        "body_required": true,
+        "requires_key": true
+    },
+    "postPrivateExchangeRouteFieldFiles": {
+        "area": "exchange",
+        "method": "POST",
+        "path": "/private/exchange/routes/{route}/fields/{group}/{field}/files",
+        "sample_path": "/private/exchange/routes/101/fields/in/101/files",
+        "path_parameters": {
+            "route": 101,
+            "group": "in",
+            "field": 101
+        },
+        "signed": true,
+        "scopes": [
+            "public-api:files:write"
+        ],
+        "content_type": "multipart/form-data",
+        "body_required": true,
+        "requires_key": false
+    }
+}

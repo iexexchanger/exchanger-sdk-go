@@ -1,0 +1,265 @@
+// Package httpclient prepares, signs and executes iEXExchanger API requests.
+package httpclient
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"net"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/iexexchanger/exchanger-sdk-go/api"
+)
+
+// Config contains the validated settings used by the HTTP executor.
+type Config struct {
+	Origin    url.URL
+	Token     string
+	Secret    string
+	Locale    string
+	Timeout   time.Duration
+	Transport http.RoundTripper
+}
+
+// Executor sends requests to one origin and decodes the common API envelope.
+// Its configuration is immutable after construction.
+type Executor struct {
+	config        Config
+	publicClient  *http.Client
+	privateClient *http.Client
+}
+
+// New constructs an executor. Its default private transport uses fresh HTTP/1.1
+// connections so net/http cannot replay a signed request on a reused connection.
+func New(config Config) *Executor {
+	publicTransport := config.Transport
+	privateTransport := config.Transport
+	if config.Transport == nil {
+		publicTransport = defaultTransport()
+
+		signedTransport := defaultTransport()
+		signedTransport.DisableKeepAlives = true
+		protocols := &http.Protocols{}
+		protocols.SetHTTP1(true)
+		signedTransport.Protocols = protocols
+		// Match TLS negotiation to the HTTP/1-only connection policy. Cloning
+		// the public transport can carry its HTTP/2 ALPN settings into this one.
+		signedTransport.TLSClientConfig = &tls.Config{NextProtos: []string{"http/1.1"}}
+		privateTransport = signedTransport
+	}
+
+	return &Executor{
+		config:        config,
+		publicClient:  newHTTPClient(config.Timeout, publicTransport),
+		privateClient: newHTTPClient(config.Timeout, privateTransport),
+	}
+}
+
+// defaultTransport creates an installation-independent transport with a
+// reusable connection pool for public requests.
+func defaultTransport() *http.Transport {
+	dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
+	return &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           dialer.DialContext,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          100,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ExpectContinueTimeout: time.Second,
+	}
+}
+
+// newHTTPClient binds the timeout and stops redirects before any credentials
+// can be forwarded or a signed path can be replaced.
+func newHTTPClient(timeout time.Duration, transport http.RoundTripper) *http.Client {
+	return &http.Client{
+		Timeout:   timeout,
+		Transport: transport,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
+// Request describes an SDK-owned operation. Path is relative to /api/v3 and
+// already has its variable segments escaped. A nil Body sends no bytes.
+type Request struct {
+	Method  string
+	Path    string
+	Signed  bool
+	Query   api.Query
+	Body    any
+	File    *api.Upload
+	Options api.RequestOptions
+}
+
+const idempotencyHeader = "Idempotency-Key"
+
+var (
+	idempotencyPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{8,191}$`)
+	correlationPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
+)
+
+// Get executes an empty GET without overriding request options.
+func Get[T any](ctx context.Context, executor *Executor, path string, signed bool) (api.Response[T], error) {
+	return Do[T](ctx, executor, Request{Method: http.MethodGet, Path: path, Signed: signed})
+}
+
+// Do executes one request, preserving the caller's cancellation and the
+// wire values used in the HMAC. It returns transport, API or protocol errors
+// without retrying writes. A caller recovering a write must reuse its key.
+func Do[T any](ctx context.Context, executor *Executor, operation Request) (api.Response[T], error) {
+	var result api.Response[T]
+	if ctx == nil {
+		return result, &api.RequestError{Reason: "request requires a context"}
+	}
+	if err := ctx.Err(); err != nil {
+		return result, &api.TransportError{Err: err}
+	}
+	if operation.Signed && (executor.config.Token == "" || executor.config.Secret == "") {
+		return result, api.ErrMissingCredentials
+	}
+
+	key, err := requestKey(operation)
+	if err != nil {
+		return result, err
+	}
+	endpoint, err := operationURL(executor.config.Origin, operation.Path, operation.Query)
+	if err != nil {
+		return result, err
+	}
+	body, err := preparePayload(operation.Body, operation.File)
+	if err != nil {
+		return result, err
+	}
+
+	request, err := http.NewRequestWithContext(ctx, operation.Method, endpoint.String(), bytes.NewReader(body.contents))
+	if err != nil {
+		return result, &api.RequestError{Reason: "request could not be constructed"}
+	}
+	if err := setRequestHeaders(request, executor.config.Locale, operation.Options, key, body.contentType); err != nil {
+		return result, err
+	}
+
+	client := executor.publicClient
+	if operation.Signed {
+		sign(request, executor.config.Token, executor.config.Secret, body.digest)
+		client = executor.privateClient
+	}
+
+	response, err := client.Do(request)
+	if err != nil {
+		return result, &api.TransportError{Err: err}
+	}
+	defer response.Body.Close()
+
+	return decode[T](response)
+}
+
+// operationURL retains pre-escaped path segments and uses the canonical query
+// as the actual URI query so the signed parameters cannot drift from the wire.
+func operationURL(origin url.URL, path string, query api.Query) (url.URL, error) {
+	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") || strings.ContainsAny(path, "?#") {
+		return url.URL{}, &api.RequestError{Reason: "request path must identify an API endpoint"}
+	}
+	wirePath := "/api/v3" + path
+	decodedPath, err := url.PathUnescape(wirePath)
+	if err != nil || strings.ContainsAny(decodedPath, "\\\r\n\x00") {
+		return url.URL{}, &api.RequestError{Reason: "request path contains invalid escapes or characters"}
+	}
+	for _, segment := range strings.Split(decodedPath, "/") {
+		if segment == "." || segment == ".." {
+			return url.URL{}, &api.RequestError{Reason: "request path contains a navigation segment"}
+		}
+	}
+
+	origin.Path, origin.RawPath = decodedPath, wirePath
+	if origin.EscapedPath() != wirePath {
+		return url.URL{}, &api.RequestError{Reason: "request path must contain escaped segments"}
+	}
+	origin.RawQuery, err = canonicalQuery(query)
+	return origin, err
+}
+
+// requestKey validates the caller-owned key before any request can be sent.
+// Only the three write operations with a recovery contract require a key.
+func requestKey(operation Request) (string, error) {
+	key := strings.TrimSpace(operation.Options.IdempotencyKey)
+	switch {
+	case key != "" && (!operation.Signed || !isWriteMethod(operation.Method) || !idempotencyPattern.MatchString(key)):
+		return "", api.ErrInvalidIdempotencyKey
+	case key == "" && operation.Options.IdempotencyKey != "":
+		return "", api.ErrInvalidIdempotencyKey
+	case key == "" && requiresIdempotencyKey(operation):
+		return "", api.ErrIdempotencyKeyRequired
+	default:
+		return key, nil
+	}
+}
+
+// isWriteMethod reports which HTTP methods the server admits for idempotency.
+func isWriteMethod(method string) bool {
+	switch method {
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+		return true
+	default:
+		return false
+	}
+}
+
+// requiresIdempotencyKey identifies writes whose callers must be able to recover.
+func requiresIdempotencyKey(operation Request) bool {
+	if operation.Method != http.MethodPost {
+		return false
+	}
+	if operation.Path == "/private/exchange/orders" || operation.Path == "/private/partner/payouts" {
+		return true
+	}
+	receiptPath, hasOrderPrefix := strings.CutPrefix(operation.Path, "/private/exchange/orders/")
+	order, hasReceiptSuffix := strings.CutSuffix(receiptPath, "/receipts")
+	return hasOrderPrefix && hasReceiptSuffix && order != "" && !strings.Contains(order, "/")
+}
+
+// setRequestHeaders writes the API protocol headers and optional trace and
+// locale fields. Authenticated headers are attached separately by the signer.
+func setRequestHeaders(request *http.Request, defaultLocale string, options api.RequestOptions, key, contentType string) error {
+	locale := options.Locale
+	if locale == "" {
+		locale = defaultLocale
+	}
+	if !validHeaderToken(locale) || (options.CorrelationID != "" && !correlationPattern.MatchString(options.CorrelationID)) {
+		return &api.RequestError{Reason: "locale or correlation identifier contains invalid characters"}
+	}
+
+	request.Header.Set("Accept", "application/json")
+	if locale != "" {
+		request.Header.Set("X-Locale", locale)
+	}
+	if options.CorrelationID != "" {
+		request.Header.Set("X-Correlation-Id", options.CorrelationID)
+	}
+	if key != "" {
+		request.Header.Set(idempotencyHeader, key)
+	}
+	if contentType != "" {
+		request.Header.Set("Content-Type", contentType)
+	}
+
+	return nil
+}
+
+// validHeaderToken reports whether a header value can be sent without trimming
+// or introducing control characters.
+func validHeaderToken(value string) bool {
+	for _, character := range value {
+		if character < 0x21 || character > 0x7e {
+			return false
+		}
+	}
+	return true
+}

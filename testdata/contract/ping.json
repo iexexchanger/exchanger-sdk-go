@@ -1,0 +1,14 @@
+{
+  "state": 0,
+  "message": "OK",
+  "meta": {
+    "request_id": "ccdd84f4-2195-410f-96fe-6faff1e73a46",
+    "correlation_id": "ccdd84f4-2195-410f-96fe-6faff1e73a46",
+    "timestamp": "2026-11-21T18:40:40.613566Z"
+  },
+  "result": {
+    "status": "ok",
+    "site_name": "iEXExchanger",
+    "time": "2026-11-21T21:40:40+03:00"
+  }
+}

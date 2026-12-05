@@ -1,0 +1,18 @@
+{
+  "state": 1,
+  "message": "HMAC signature is required for this API token.",
+  "code": 401,
+  "meta": {
+    "request_id": "1b2e3571-013b-4305-bdcf-1d53bb1cdaee",
+    "correlation_id": "1b2e3571-013b-4305-bdcf-1d53bb1cdaee",
+    "timestamp": "2026-11-21T18:40:40.675585Z"
+  },
+  "error": {
+    "code": "signature_required",
+    "type": "signature_required",
+    "details": {
+      "headers": ["X-Api-Timestamp", "X-Api-Nonce", "X-Api-Signature", "X-Api-Signature-Version"],
+      "algorithm": "hmac-sha256-v2"
+    }
+  }
+}

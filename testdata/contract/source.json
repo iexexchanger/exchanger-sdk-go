@@ -1,0 +1,12 @@
+{
+  "openapi_version": "4.0.0",
+  "operations_sha256": "7cd5331f5a9c889bcd54bf8ac1604390af8ca28f4aff18ecfc695fa6e79cdc17",
+  "http_operations": 79,
+  "webhooks": [
+    "delivery"
+  ],
+  "examples": {
+    "ping.json": "QuickstartPing",
+    "signature-required.json": "QuickstartSignatureRequired"
+  }
+}

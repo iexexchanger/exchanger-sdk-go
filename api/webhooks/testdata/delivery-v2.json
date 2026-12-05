@@ -1,0 +1,17 @@
+{
+    "secret": "synthetic-webhook-contract-secret",
+    "now": 1795286720,
+    "body": "{\"created_at\":\"2026-11-21T18:45:00.000000Z\",\"request_id\":\"quickstart-order-payment\",\"correlation_id\":\"quickstart-order-payment\",\"payload_version\":\"v2\",\"data\":{\"resource\":{\"type\":\"order\",\"id\":\"01a1ff69-1d03-7c35-aa9e-784a66d64f88\"},\"from_status\":2,\"to_status\":3},\"id\":\"356b5b2e-ba7b-45c6-9be2-b00e21253723\",\"type\":\"order.status_changed\"}",
+    "headers": {
+        "Content-Type": "application/json",
+        "X-Webhook-Event-Id": "356b5b2e-ba7b-45c6-9be2-b00e21253723",
+        "X-Webhook-Event-Type": "order.status_changed",
+        "X-Webhook-Signature-Version": "v2",
+        "X-Webhook-Attempt": "2",
+        "X-Webhook-Timestamp": "1795286720",
+        "X-Webhook-Nonce": "e8f7ea26-7284-421e-bca0-61339f846a0b",
+        "X-Webhook-Signature": "sha256=254f386482889b4c10229520fbbfe98b1cac77244b027347d53e2d2837784886",
+        "X-Request-Id": "",
+        "X-Correlation-Id": ""
+    }
+}
