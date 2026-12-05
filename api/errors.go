@@ -36,7 +36,9 @@ func (e *ProtocolError) Error() string {
 }
 
 // TransportError reports a network or response reading failure. Its underlying
-// error is available through errors.Is and errors.As.
+// error is available through errors.Is and errors.As. The request URL is removed
+// from net/http's error wrappers before exposure because queries can contain
+// personal or payment data.
 type TransportError struct {
 	Err      error
 	Metadata Metadata

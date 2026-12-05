@@ -35,6 +35,15 @@ type Config struct {
 	// MaxResponseTokens limits JSON collection nodes, keys, and values before
 	// any typed response is decoded. Zero uses 100,000 tokens.
 	MaxResponseTokens int64
+	// MaxUploadBytes limits the original file bytes before multipart framing or
+	// transmission. Zero uses 64 MiB. Increase this only when the
+	// installation permits larger uploads and the caller has enough memory.
+	MaxUploadBytes int64
+	// MaxRequestBytes limits a JSON request before serialization and dispatch.
+	// Zero uses 4 MiB. Increase it only when the installation accepts larger
+	// JSON bodies and the application has sufficient memory. Typed values also
+	// have fixed depth and node budgets before encoding.
+	MaxRequestBytes int64
 	// MaxQueryPairs limits the flattened query parameters. Zero uses 1,024.
 	MaxQueryPairs int
 	// MaxQueryBytes limits the encoded query string. Zero uses 64 KiB.
@@ -52,10 +61,10 @@ type Config struct {
 func (config Config) String() string {
 	return fmt.Sprintf(
 		"exchanger.Config{Origin:%q, BearerToken:[redacted], HMACSecret:[redacted], "+
-			"Locale:%q, Timeout:%s, MaxResponseBytes:%d, MaxResponseTokens:%d, "+
+			"Locale:%q, Timeout:%s, MaxResponseBytes:%d, MaxResponseTokens:%d, MaxUploadBytes:%d, MaxRequestBytes:%d, "+
 			"MaxQueryPairs:%d, MaxQueryBytes:%d, AllowInsecureLoopback:%t, Transport:%T}",
 		config.safeField(config.Origin), config.safeField(config.Locale), config.Timeout,
-		config.MaxResponseBytes, config.MaxResponseTokens, config.MaxQueryPairs,
+		config.MaxResponseBytes, config.MaxResponseTokens, config.MaxUploadBytes, config.MaxRequestBytes, config.MaxQueryPairs,
 		config.MaxQueryBytes, config.AllowInsecureLoopback, config.Transport,
 	)
 }
@@ -83,6 +92,8 @@ func (config Config) MarshalJSON() ([]byte, error) {
 		Timeout               time.Duration `json:"Timeout"`
 		MaxResponseBytes      int64         `json:"MaxResponseBytes"`
 		MaxResponseTokens     int64         `json:"MaxResponseTokens"`
+		MaxUploadBytes        int64         `json:"MaxUploadBytes"`
+		MaxRequestBytes       int64         `json:"MaxRequestBytes"`
 		MaxQueryPairs         int           `json:"MaxQueryPairs"`
 		MaxQueryBytes         int64         `json:"MaxQueryBytes"`
 		AllowInsecureLoopback bool          `json:"AllowInsecureLoopback"`
@@ -95,6 +106,8 @@ func (config Config) MarshalJSON() ([]byte, error) {
 		Timeout:               config.Timeout,
 		MaxResponseBytes:      config.MaxResponseBytes,
 		MaxResponseTokens:     config.MaxResponseTokens,
+		MaxUploadBytes:        config.MaxUploadBytes,
+		MaxRequestBytes:       config.MaxRequestBytes,
 		MaxQueryPairs:         config.MaxQueryPairs,
 		MaxQueryBytes:         config.MaxQueryBytes,
 		AllowInsecureLoopback: config.AllowInsecureLoopback,

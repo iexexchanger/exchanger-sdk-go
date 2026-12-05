@@ -1,12 +1,16 @@
 package webhooks
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -61,6 +65,9 @@ func TestSecretWritesRejectIncompleteReceipts(t *testing.T) {
 						protocolError.Metadata.RequestID != "webhook-request" {
 						t.Fatalf("error = %#v, want invalid secret receipt with response metadata", err)
 					}
+					if strings.Contains(fmt.Sprintf("%#v", err), "synthetic-webhook-secret") {
+						t.Fatal("malformed receipt disclosed the signing secret through its error")
+					}
 				})
 			}
 		})
@@ -83,6 +90,138 @@ func TestSecretWritesAcceptCompleteReceipts(t *testing.T) {
 	rotated, err := rotate.RotateSecret(t.Context(), "endpoint-123")
 	if err != nil || rotated.Result.Endpoint.Secret == nil || *rotated.Result.Endpoint.Secret != "synthetic-webhook-secret" {
 		t.Fatalf("valid webhook rotate receipt was lost: result=%#v, error=%v", rotated.Result, err)
+	}
+}
+
+// TestSecretReceiptsRedactDiagnostics verifies that ordinary formatting,
+// structured logging and JSON cannot disclose a reusable signing secret.
+// The explicit accessor still supplies the exact value for secure storage.
+func TestSecretReceiptsRedactDiagnostics(t *testing.T) {
+	const secret = "synthetic-webhook-secret-never-log"
+	result := `{"endpoint":{"id":"endpoint-123","url":"https://receiver.example.test/hook","events":[],"status":"active","signing_algorithm":"hmac-sha256-v2","payload_version":"v2","secret":"` + secret + `"}}`
+	operations := []struct {
+		name   string
+		status int
+		call   func(context.Context, *Client) (api.Response[EndpointResult], error)
+	}{
+		{"create", http.StatusCreated, func(ctx context.Context, client *Client) (api.Response[EndpointResult], error) {
+			return client.Create(ctx, CreateRequest{
+				Name: "test", URL: "https://receiver.example.test/hook", Events: []string{"order.status_changed"},
+			})
+		}},
+		{"rotate", http.StatusOK, func(ctx context.Context, client *Client) (api.Response[EndpointResult], error) {
+			return client.RotateSecret(ctx, "endpoint-123")
+		}},
+	}
+
+	for _, operation := range operations {
+		t.Run(operation.name, func(t *testing.T) {
+			client := endpointTestClient(t, operation.status, result)
+			receipt, err := operation.call(t.Context(), client)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if value, present := receipt.Result.Endpoint.SigningSecret(); !present || value != secret {
+				t.Fatal("explicit accessor lost the one-time signing secret")
+			}
+			if receipt.Result.Endpoint.Secret == nil || *receipt.Result.Endpoint.Secret != secret {
+				t.Fatal("existing typed secret field changed")
+			}
+			if receipt.RawResult != nil {
+				t.Fatal("RawResult retained the unredacted one-time secret")
+			}
+
+			endpoint := receipt.Result.Endpoint
+			jsonReceipt, err := json.Marshal(receipt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			jsonReceiptPointer, err := json.Marshal(&receipt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			jsonEndpoint, err := json.Marshal(endpoint)
+			if err != nil {
+				t.Fatal(err)
+			}
+			jsonEndpointPointer, err := json.Marshal(&endpoint)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var logOutput bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logOutput, nil))
+			logger.Info("webhook receipt", "receipt", receipt, "receipt_pointer", &receipt,
+				"endpoint", endpoint, "endpoint_pointer", &endpoint)
+
+			outputs := map[string]string{
+				"fmt receipt":           fmt.Sprintf("%v", receipt),
+				"fmt receipt fields":    fmt.Sprintf("%+v", receipt),
+				"fmt receipt Go":        fmt.Sprintf("%#v", receipt),
+				"fmt receipt pointer":   fmt.Sprintf("%#v", &receipt),
+				"fmt endpoint":          fmt.Sprintf("%+v", endpoint),
+				"fmt endpoint Go":       fmt.Sprintf("%#v", endpoint),
+				"fmt endpoint pointer":  fmt.Sprintf("%#v", &endpoint),
+				"JSON receipt":          string(jsonReceipt),
+				"JSON receipt pointer":  string(jsonReceiptPointer),
+				"JSON endpoint":         string(jsonEndpoint),
+				"JSON endpoint pointer": string(jsonEndpointPointer),
+				"slog":                  logOutput.String(),
+			}
+			for format, output := range outputs {
+				if strings.Contains(output, secret) || !strings.Contains(output, "[redacted]") {
+					t.Errorf("%s exposed the secret or omitted redaction: %s", format, output)
+				}
+			}
+			if value, present := endpoint.SigningSecret(); !present || value != secret {
+				t.Fatal("diagnostic formatting mutated the one-time secret")
+			}
+		})
+	}
+}
+
+// TestMalformedSecretReceiptOmitsRawResult protects the error path when a
+// broken server returns a signing secret without an endpoint identity.
+func TestMalformedSecretReceiptOmitsRawResult(t *testing.T) {
+	const secret = "synthetic-invalid-receipt-secret-never-log"
+	result := `{"endpoint":{"secret":"` + secret + `"}}`
+	client := endpointTestClient(t, http.StatusCreated, result)
+	receipt, err := client.Create(t.Context(), CreateRequest{
+		Name: "test", URL: "https://receiver.example.test/hook", Events: []string{"order.status_changed"},
+	})
+	if _, ok := errors.AsType[*api.ProtocolError](err); !ok {
+		t.Fatalf("error = %#v, want ProtocolError", err)
+	}
+	if receipt.RawResult != nil {
+		t.Fatal("malformed secret receipt retained raw result JSON")
+	}
+	encoded, marshalError := json.Marshal(receipt)
+	if marshalError != nil {
+		t.Fatal(marshalError)
+	}
+	for name, output := range map[string]string{
+		"formatted response": fmt.Sprintf("%#v", receipt),
+		"JSON response":      string(encoded),
+		"formatted error":    fmt.Sprintf("%#v", err),
+	} {
+		if strings.Contains(output, secret) {
+			t.Errorf("%s exposed a secret from the malformed receipt: %s", name, output)
+		}
+	}
+}
+
+// TestSigningSecretIsAbsentOnEndpointReads confirms that ordinary endpoint
+// reads retain RawResult but never claim to contain a one-time secret.
+func TestSigningSecretIsAbsentOnEndpointReads(t *testing.T) {
+	client := endpointTestClient(t, http.StatusOK, `{"endpoint":`+validEndpointJSON+`}`)
+	response, err := client.Get(t.Context(), "endpoint-123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if secret, present := response.Result.Endpoint.SigningSecret(); present || secret != "" {
+		t.Fatal("ordinary endpoint read unexpectedly exposed a signing secret")
+	}
+	if len(response.RawResult) == 0 {
+		t.Fatal("ordinary endpoint read lost its original result JSON")
 	}
 }
 

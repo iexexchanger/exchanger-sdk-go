@@ -1,9 +1,13 @@
 package webhooks
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"log/slog"
+)
 
 // Endpoint identifies a webhook subscription, its configuration and delivery summary.
 // Secret is available only after creation or rotation. Store it securely.
+// Diagnostic formatting and JSON serialization redact that one-time value.
 type Endpoint struct {
 	ID                string   `json:"id"`
 	Name              string   `json:"name"`
@@ -20,6 +24,47 @@ type Endpoint struct {
 	LastFailureAt     *string  `json:"last_failure_at"`
 	CreatedAt         *string  `json:"created_at"`
 	UpdatedAt         *string  `json:"updated_at"`
+}
+
+// SigningSecret returns the one-time signing secret from a create or rotation
+// receipt. The caller must store this value in a secret store before returning
+// control; subsequent endpoint reads do not include it.
+func (endpoint Endpoint) SigningSecret() (string, bool) {
+	if endpoint.Secret == nil {
+		return "", false
+	}
+	return *endpoint.Secret, true
+}
+
+// MarshalJSON redacts the signing secret while preserving the endpoint's
+// ordinary JSON fields. It is intended for diagnostics, not secret persistence.
+func (endpoint Endpoint) MarshalJSON() ([]byte, error) {
+	type endpointJSON Endpoint
+	safe := endpointJSON(endpoint)
+	if safe.Secret != nil {
+		redacted := "[redacted]"
+		safe.Secret = &redacted
+	}
+	return json.Marshal(safe)
+}
+
+// String formats an endpoint without disclosing its one-time signing secret.
+func (endpoint Endpoint) String() string {
+	encoded, err := endpoint.MarshalJSON()
+	if err != nil {
+		return "webhooks.Endpoint{Secret:[redacted]}"
+	}
+	return string(encoded)
+}
+
+// GoString also redacts the signing secret in Go-syntax diagnostics.
+func (endpoint Endpoint) GoString() string {
+	return endpoint.String()
+}
+
+// LogValue redacts the signing secret in standard structured logs.
+func (endpoint Endpoint) LogValue() slog.Value {
+	return slog.StringValue(endpoint.String())
 }
 
 // CreateRequest describes a destination and the events it receives. A supplied

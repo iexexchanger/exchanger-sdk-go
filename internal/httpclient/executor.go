@@ -2,7 +2,6 @@
 package httpclient
 
 import (
-	"bytes"
 	"context"
 	"crypto/tls"
 	"net"
@@ -25,6 +24,8 @@ type Config struct {
 	Transport         http.RoundTripper
 	MaxResponseBytes  int64
 	MaxResponseTokens int64
+	MaxUploadBytes    int64
+	MaxRequestBytes   int64
 	MaxQueryPairs     int
 	MaxQueryBytes     int64
 }
@@ -46,6 +47,12 @@ func New(config Config) *Executor {
 	}
 	if config.MaxResponseTokens == 0 {
 		config.MaxResponseTokens = defaultMaxResponseTokens
+	}
+	if config.MaxUploadBytes == 0 {
+		config.MaxUploadBytes = defaultMaxUploadBytes
+	}
+	if config.MaxRequestBytes == 0 {
+		config.MaxRequestBytes = DefaultMaxRequestBytes
 	}
 	if config.MaxQueryPairs == 0 {
 		config.MaxQueryPairs = defaultMaxQueryPairs
@@ -151,15 +158,16 @@ func Do[T any](ctx context.Context, executor *Executor, operation Request) (api.
 	if err != nil {
 		return result, err
 	}
-	body, err := preparePayload(operation.Body, operation.File)
+	body, err := preparePayload(operation.Body, operation.File, executor.config.MaxUploadBytes, executor.config.MaxRequestBytes)
 	if err != nil {
 		return result, err
 	}
 
-	request, err := http.NewRequestWithContext(ctx, operation.Method, endpoint.String(), bytes.NewReader(body.contents))
+	request, err := http.NewRequestWithContext(ctx, operation.Method, endpoint.String(), body.reader)
 	if err != nil {
 		return result, &api.RequestError{Reason: "request could not be constructed"}
 	}
+	request.ContentLength = body.size
 	if err := setRequestHeaders(request, executor.config.Locale, operation.Options, key, body.contentType); err != nil {
 		return result, err
 	}
@@ -172,11 +180,26 @@ func Do[T any](ctx context.Context, executor *Executor, operation Request) (api.
 
 	response, err := client.Do(request)
 	if err != nil {
-		return result, &api.TransportError{Err: err}
+		return result, &api.TransportError{Err: withoutRequestURL(err)}
 	}
 	defer response.Body.Close()
 
 	return decode[T](response, executor.config.MaxResponseBytes, executor.config.MaxResponseTokens)
+}
+
+// withoutRequestURL removes the outbound URL from net/http error wrappers.
+// Query filters can contain personal or payment data, while the wrapped cause
+// is still needed for errors.Is and errors.As to classify the failure.
+func withoutRequestURL(err error) error {
+	urlError, ok := err.(*url.Error)
+	if !ok {
+		return err
+	}
+
+	safe := *urlError
+	safe.URL = ""
+	safe.Err = withoutRequestURL(urlError.Err)
+	return &safe
 }
 
 // operationURL retains pre-escaped path segments and uses the canonical query

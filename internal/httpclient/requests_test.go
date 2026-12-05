@@ -145,6 +145,9 @@ func TestDoSignsMultipartFile(t *testing.T) {
 		if r.URL.EscapedPath() != "/api/v3"+orderPath {
 			t.Errorf("escaped upload path = %q", r.URL.EscapedPath())
 		}
+		if r.ContentLength <= int64(len(file.Content)) || len(r.TransferEncoding) != 0 {
+			t.Errorf("multipart upload lacks a fixed content length: %d, transfer encoding %v", r.ContentLength, r.TransferEncoding)
+		}
 		reader, err := r.MultipartReader()
 		if err != nil {
 			t.Error(err)

@@ -26,8 +26,8 @@ type Client struct {
 }
 
 // New validates config and constructs a client. A malformed origin, partial
-// credentials, invalid header value, negative timeout, or invalid response or
-// query limit returns an error.
+// credentials, invalid header value, negative timeout, or invalid response,
+// upload, or query limit returns an error.
 func New(config Config) (*Client, error) {
 	origin, err := parseOrigin(config.Origin, config.AllowInsecureLoopback)
 	if err != nil {
@@ -46,6 +46,15 @@ func New(config Config) (*Client, error) {
 	if config.MaxResponseBytes < 0 || config.MaxResponseBytes == math.MaxInt64 {
 		return nil, errors.New("exchanger: maximum response size must be non-negative and below the int64 limit")
 	}
+	if config.MaxUploadBytes < 0 {
+		return nil, errors.New("exchanger: maximum upload size must be non-negative")
+	}
+	if config.MaxUploadBytes == math.MaxInt64 {
+		return nil, errors.New("exchanger: maximum upload size must remain below the int64 limit")
+	}
+	if config.MaxRequestBytes < 0 || config.MaxRequestBytes == math.MaxInt64 {
+		return nil, errors.New("exchanger: maximum JSON request size must be non-negative and below the int64 limit")
+	}
 	if config.MaxResponseTokens < 0 || config.MaxQueryPairs < 0 || config.MaxQueryBytes < 0 {
 		return nil, errors.New("exchanger: response token and query limits must be non-negative")
 	}
@@ -59,7 +68,9 @@ func New(config Config) (*Client, error) {
 		Origin: origin, Token: config.BearerToken, Secret: config.HMACSecret,
 		Locale: config.Locale, Timeout: timeout, Transport: config.Transport,
 		MaxResponseBytes: config.MaxResponseBytes, MaxResponseTokens: config.MaxResponseTokens,
-		MaxQueryPairs: config.MaxQueryPairs, MaxQueryBytes: config.MaxQueryBytes,
+		MaxUploadBytes:  config.MaxUploadBytes,
+		MaxRequestBytes: config.MaxRequestBytes,
+		MaxQueryPairs:   config.MaxQueryPairs, MaxQueryBytes: config.MaxQueryBytes,
 	})
 
 	return &Client{

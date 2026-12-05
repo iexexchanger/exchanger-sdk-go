@@ -90,6 +90,13 @@ func decode[T any](response *http.Response, maxResponseBytes, maxResponseTokens 
 // This preflight bound runs before a compact array can grow typed metadata or
 // a typed result.
 func withinJSONTokenLimit(raw []byte, limit int64) bool {
+	_, withinLimit := countJSONTokens(raw, limit)
+	return withinLimit
+}
+
+// countJSONTokens counts collection nodes and scalar values without building
+// a decoded tree. Callers can charge several raw fragments to one budget.
+func countJSONTokens(raw []byte, limit int64) (int64, bool) {
 	var tokens int64
 	inString := false
 	inNumber := false
@@ -125,11 +132,11 @@ func withinJSONTokenLimit(raw []byte, limit int64) bool {
 			continue
 		}
 		if tokens >= limit {
-			return false
+			return tokens, false
 		}
 		tokens++
 	}
-	return true
+	return tokens, true
 }
 
 // headerMetadata collects tracing and admission headers before JSON decoding.

@@ -10,6 +10,8 @@ import (
 type Response[T any] struct {
 	Result T
 	// RawResult retains the original result for optional or future fields.
+	// Secret-bearing webhook create and rotation receipts omit it; use the
+	// explicit endpoint secret accessor to persist those one-time values.
 	RawResult json.RawMessage
 	Message   string
 	Metadata  Metadata

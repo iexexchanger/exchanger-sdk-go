@@ -58,15 +58,21 @@ The SDK uses a configurable timeout and stops at redirects. Its default signed t
 
 `Config.MaxResponseBytes` bounds each response body before JSON decoding. The default is 16 MiB; set a larger positive limit for large installation catalogs only when the application has enough memory. `Config.MaxResponseTokens` defaults to 100,000 JSON collection, key, and value tokens and limits typed decoding of dense responses. A response exceeding either limit returns `*api.ProtocolError` with available HTTP metadata.
 
+`Config.MaxUploadBytes` bounds each file before the SDK constructs and signs its multipart request. The default is 64 MiB, covering the JPcoin route-field maximum of 50 MB while other upload endpoints normally allow 10 MB. Lower it to match an installation's policy or raise it only when that installation accepts larger files and the caller has enough memory. An oversized upload returns `*api.RequestError` before a request is sent. Keep the file bytes unchanged until the call returns.
+
+`Config.MaxRequestBytes` bounds JSON requests before encoding or copying their body. The default is 4 MiB. Dynamic request fields must contain ordinary JSON values; custom JSON or text marshalers are rejected because their output cannot be bounded before they run. `OrderRequest.JSON()` uses the same default; use `JSONWithLimit` with a larger positive limit only if the client is configured with an equally large `MaxRequestBytes`. Oversized or overly complex JSON returns `*api.RequestError` before network dispatch.
+
 Query construction is bounded before URL escaping, sorting, or joining. `Config.MaxQueryPairs` defaults to 1,024 flattened parameters and `Config.MaxQueryBytes` to 64 KiB of encoded query text. Increase either limit only when the installation and its HTTP front end accept larger query strings. Over-limit queries return `*api.RequestError` before a request is sent.
 
 `Config` redacts the bearer token and HMAC secret in `fmt`, `slog`, and JSON diagnostics. JSON serialization intentionally cannot persist credentials: load them from a secret store when constructing a new client. Do not log either exported credential field separately.
+
+Transport failures retain the underlying cause for `errors.Is` and `errors.As` without exposing signed request query values in diagnostic errors.
 
 Use `errors.As` with `*api.APIError` for API codes and error details, `*api.ProtocolError` for an invalid API response, and `*api.TransportError` for network failures. Response metadata includes request ID, correlation ID, server timestamp, HTTP status and the original `Retry-After` header when present.
 
 ## Exchange and payment
 
-Use `Exchange()` for payment systems, routes, capabilities, quotes and simulation. Use `Orders()` for preflight, execution, payment instructions, payment status and receipts. Each successful call returns a typed result and the original result JSON as `RawResult`.
+Use `Exchange()` for payment systems, routes, capabilities, quotes and simulation. Use `Orders()` for preflight, execution, payment instructions, payment status and receipts. Successful calls return typed results and the original result JSON as `RawResult`, except webhook creation and secret rotation receipts, whose raw JSON is omitted to protect the one-time signing secret.
 
 ```go
 quoteInput := exchange.QuoteRequest{RouteID: routeID, Amount: "10"}
@@ -104,7 +110,7 @@ Pass `api.Query` with nested filters to list operations. With cursor pagination,
 - `Verification()` handles order, identity and card verification, including one-file upload intents.
 - `Partner()` handles balance, exchanges, referrals and payouts. An omitted payout amount selects the available balance. Supply an exact decimal string and a durable operation key when recording a payout for a specific amount.
 - `Account()` exposes the integration's customer profile and reviews.
-- `Webhooks()` manages subscriptions and delivery history. For incoming events, construct `webhooks.NewVerifier(secret)` from `api/webhooks` with the subscription secret. Pass the original headers and raw body to `Verify`, then persist the event ID to deduplicate deliveries. Bound the HTTP read before loading the body: `request.Body = http.MaxBytesReader(writer, request.Body, webhooks.DefaultWebhookBodyLimit)`. The default verifier limit is 1 MiB; use `NewVerifierWithBodyLimit` and the same ingress limit if your installation requires a larger compact v2 notification.
+- `Webhooks()` manages subscriptions and delivery history. `Create` and `RotateSecret` return the one-time secret through `response.Result.Endpoint.SigningSecret()`; store it securely. These receipts omit `RawResult`, and endpoint formatting, structured logging, and JSON serialization redact the secret. The exported `Secret` field remains available for existing callers and must not be logged separately. For incoming events, construct `webhooks.NewVerifier(secret)` from `api/webhooks` with the subscription secret. Pass the original headers and raw body to `Verify`, then persist the event ID to deduplicate deliveries. Bound the HTTP read before loading the body: `request.Body = http.MaxBytesReader(writer, request.Body, webhooks.DefaultWebhookBodyLimit)`. The default verifier limit is 1 MiB; use `NewVerifierWithBodyLimit` and the same ingress limit if your installation requires a larger compact v2 notification.
 - `Platform()` exposes scopes, usage, health and the published contracts and schemas.
 
 An idempotency key on webhook creation or secret rotation recovers the original one-time receipt only while the server retains it. The default retention is 24 hours and installations may configure 1–720 hours. After that window, inspect the subscription before creating another or deliberately rotating its secret.

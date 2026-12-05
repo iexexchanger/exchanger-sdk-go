@@ -185,14 +185,19 @@ type OrderRequest struct {
 	Email string `json:"email,omitempty"`
 }
 
-// JSON prepares the wire representation used by Create. A caller can persist
-// these bytes with its idempotency key and pass them to CreateRaw on any attempt.
+// JSON prepares a bounded wire representation for order recovery. A caller can
+// persist these exact bytes with its idempotency key and pass them to CreateRaw
+// on any attempt. The default request limit is 4 MiB; use JSONWithLimit only
+// when the configured client accepts a larger body.
 func (r OrderRequest) JSON() (json.RawMessage, error) {
-	body, err := json.Marshal(r)
-	if err != nil {
-		return nil, &api.RequestError{Reason: "order request could not be encoded as JSON"}
-	}
-	return body, nil
+	return r.JSONWithLimit(httpclient.DefaultMaxRequestBytes)
+}
+
+// JSONWithLimit prepares the exact order JSON under an explicit positive byte
+// limit. CreateRaw applies the client's own MaxRequestBytes independently, so
+// callers using a larger limit must configure both sides consistently.
+func (r OrderRequest) JSONWithLimit(maxBytes int64) (json.RawMessage, error) {
+	return httpclient.MarshalJSONWithLimit(r, maxBytes)
 }
 
 // HandoverSelection identifies an office, courier or previously agreed

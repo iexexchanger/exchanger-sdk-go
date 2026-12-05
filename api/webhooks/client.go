@@ -46,6 +46,7 @@ func (c *Client) Get(ctx context.Context, endpointID string, options ...api.Requ
 // timeout while the server retains its idempotency record. The default retention
 // is 24 hours and installations can configure 1–720 hours. After it expires,
 // inspect the subscriptions before retrying because a new endpoint may be made.
+// The receipt omits RawResult so ordinary diagnostics cannot expose the secret.
 func (c *Client) Create(ctx context.Context, input CreateRequest, options ...api.RequestOptions) (api.Response[EndpointResult], error) {
 	response, err := send[EndpointResult](ctx, c, http.MethodPost, collectionPath, nil, input, options)
 	return validateSecretReceipt(response, err)
@@ -69,6 +70,7 @@ func (c *Client) Delete(ctx context.Context, endpointID string, options ...api.R
 // retention window. The default is 24 hours, configurable from 1 to 720 hours.
 // A later retry can rotate the secret again, so reconcile the endpoint state
 // before performing another deliberate rotation.
+// The receipt omits RawResult so ordinary diagnostics cannot expose the secret.
 func (c *Client) RotateSecret(ctx context.Context, endpointID string, options ...api.RequestOptions) (api.Response[EndpointResult], error) {
 	response, err := send[EndpointResult](ctx, c, http.MethodPost, endpointPath(endpointID)+"/rotate-secret", nil, nil, options)
 	return validateSecretReceipt(response, err)
@@ -79,7 +81,14 @@ func (c *Client) RotateSecret(ctx context.Context, endpointID string, options ..
 func validateSecretReceipt(response api.Response[EndpointResult], err error) (api.Response[EndpointResult], error) {
 	endpoint := response.Result.Endpoint
 	valid := validEndpoint(endpoint) && endpoint.Secret != nil && *endpoint.Secret != ""
-	return requireWebhookResult(response, err, valid, "invalid webhook secret receipt")
+	// A malformed success can still carry a live signing secret. Remove the
+	// original JSON before either the success or error response is returned.
+	response.RawResult = nil
+	checked, checkError := requireWebhookResult(response, err, valid, "invalid webhook secret receipt")
+	if checkError != nil {
+		return checked, checkError
+	}
+	return checked, nil
 }
 
 // Test queues an api.test event with an optional sample event type and endpoint.
