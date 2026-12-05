@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -55,5 +56,60 @@ func TestOrderRequestJSONRejectsOversizedDynamicField(t *testing.T) {
 		t.Fatal("accepted an oversized order request")
 	} else if _, ok := errors.AsType[*api.RequestError](err); !ok {
 		t.Fatalf("error = %T, want RequestError", err)
+	}
+}
+
+// TestOrderRequestJSONRejectsDynamicStructs verifies that caller-defined Go
+// structs cannot hide field selection or secondary escaping inside a dynamic
+// request field, even when their standard JSON encoding is small and valid.
+func TestOrderRequestJSONRejectsDynamicStructs(t *testing.T) {
+	type first struct {
+		Value int
+	}
+	type second struct {
+		Value int
+	}
+	type embeddedConflict struct {
+		first
+		second
+	}
+	type namedString string
+	type anonymousScalar struct {
+		namedString
+	}
+	directConflictType := reflect.StructOf([]reflect.StructField{
+		{Name: "A", Type: reflect.TypeFor[int](), Tag: `json:"x"`},
+		{Name: "B", Type: reflect.TypeFor[int](), Tag: `json:"x"`},
+	})
+	directConflict := reflect.New(directConflictType).Elem()
+	directConflict.Field(0).SetInt(1)
+	directConflict.Field(1).SetInt(2)
+	tests := []struct {
+		name  string
+		value any
+	}{
+		{name: "empty struct array", value: []struct{}{{}}},
+		{name: "direct name conflict", value: directConflict.Interface()},
+		{name: "embedded name conflict", value: embeddedConflict{first{1}, second{2}}},
+		{name: "anonymous scalar", value: anonymousScalar{}},
+		{name: "quoted string tag", value: struct {
+			Value string `json:"v,string"`
+		}{Value: strings.Repeat("\\", 128)}},
+		{name: "omitzero tag", value: struct {
+			Value int `json:"value,omitzero"`
+		}{}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			body := exchange.OrderRequest{UserFields: map[string]any{"value": test.value}}
+			encoded, err := json.Marshal(body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := body.JSONWithLimit(int64(len(encoded))); err == nil ||
+				!strings.Contains(err.Error(), "unsupported JSON struct") {
+				t.Fatalf("dynamic struct = %v, want unsupported-struct error", err)
+			}
+		})
 	}
 }

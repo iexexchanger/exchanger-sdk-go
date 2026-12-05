@@ -133,6 +133,26 @@ func TestJSONPreflightPreservesExactScalarBoundary(t *testing.T) {
 	}
 }
 
+// TestJSONPreflightPreservesNumberBoundary accounts for json.Number's raw
+// numeric spelling, including its empty-value fallback to zero.
+func TestJSONPreflightPreservesNumberBoundary(t *testing.T) {
+	for _, number := range []json.Number{"", "12345678901234567890", "-1.25e+30"} {
+		body := map[string]any{"number": number}
+		expected, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		actual, err := MarshalJSONWithLimit(body, int64(len(expected)))
+		if err != nil || string(actual) != string(expected) {
+			t.Fatalf("number %q at exact limit: JSON = %q, error = %v, want %q", number, actual, err, expected)
+		}
+		if _, err := MarshalJSONWithLimit(body, int64(len(expected)-1)); err == nil ||
+			!strings.Contains(err.Error(), "size limit") {
+			t.Fatalf("number %q one byte below exact limit = %v, want size limit", number, err)
+		}
+	}
+}
+
 // TestJSONPreflightMeasuresFloatSpellings compares preflight widths with the
 // standard encoder around exponent cutoffs and at the exact request limit.
 func TestJSONPreflightMeasuresFloatSpellings(t *testing.T) {
@@ -210,6 +230,22 @@ func TestJSONPreflightRejectsLargeFloatCollectionBeforeEncoding(t *testing.T) {
 	}
 }
 
+// TestJSONPreflightRejectsArbitraryStructCollection ensures a caller-owned
+// struct is rejected at its first element, before a large array is encoded.
+func TestJSONPreflightRejectsArbitraryStructCollection(t *testing.T) {
+	const maxBytes int64 = 64 << 10
+	body := map[string]any{"items": make([]struct{}, 32_000)}
+	guard := jsonInputGuard{maxBytes: maxBytes}
+	err := guard.visit(reflect.ValueOf(body), 0)
+	if err == nil || !strings.Contains(err.Error(), "unsupported JSON struct") || guard.nodes != 4 {
+		t.Fatalf("preflight = %v, visited nodes = %d; want early unsupported-struct rejection", err, guard.nodes)
+	}
+	if _, err := MarshalJSONWithLimit(body, maxBytes); err == nil ||
+		!strings.Contains(err.Error(), "unsupported JSON struct") {
+		t.Fatalf("arbitrary struct collection = %v, want unsupported-struct error", err)
+	}
+}
+
 // TestJSONPreflightRejectsNonFiniteFloats keeps unsupported JSON numbers out
 // of the encoder for both built-in widths and nested dynamic request fields.
 func TestJSONPreflightRejectsNonFiniteFloats(t *testing.T) {
@@ -265,45 +301,16 @@ func TestJSONPreflightRejectsCycles(t *testing.T) {
 	}
 }
 
-// TestJSONPreflightChargesDynamicStructTags rejects field names that would
-// otherwise be expanded only by json.Marshal after a tiny value passes.
-func TestJSONPreflightChargesDynamicStructTags(t *testing.T) {
-	longName := strings.Repeat("x", 1<<20)
+// TestJSONPreflightRejectsReflectedStructs keeps tag and field-promotion rules
+// supplied by callers out of the bounded SDK request encoder.
+func TestJSONPreflightRejectsReflectedStructs(t *testing.T) {
 	valueType := reflect.StructOf([]reflect.StructField{{
-		Name: "Value", Type: reflect.TypeFor[string](),
-		Tag: reflect.StructTag(`json:"` + longName + `"`),
+		Name: "Value", Type: reflect.TypeFor[string](), Tag: `json:"value,string"`,
 	}})
 	value := reflect.New(valueType).Elem().Interface()
 	if _, err := MarshalJSONWithLimit(value, 1024); err == nil ||
-		!strings.Contains(err.Error(), "size limit") {
-		t.Fatalf("long struct JSON field = %v, want size limit", err)
-	}
-}
-
-// TestJSONPreflightPreservesOmittedFields checks an exact small limit even
-// when the Go type carries longer tags for fields absent from the wire.
-func TestJSONPreflightPreservesOmittedFields(t *testing.T) {
-	type optional struct {
-		Omitted string `json:"a_long_optional_field,omitempty"`
-	}
-	encoded, err := MarshalJSONWithLimit(optional{}, 2)
-	if err != nil || string(encoded) != `{}` {
-		t.Fatalf("empty optional struct = %q, error = %v", encoded, err)
-	}
-}
-
-// TestJSONPreflightChargesFallbackStructName covers an invalid JSON tag: the
-// standard encoder uses the Go identifier, which may be much longer than the
-// tag supplied by a dynamically constructed struct.
-func TestJSONPreflightChargesFallbackStructName(t *testing.T) {
-	longName := "X" + strings.Repeat("x", 1<<20)
-	valueType := reflect.StructOf([]reflect.StructField{{
-		Name: longName, Type: reflect.TypeFor[string](), Tag: reflect.StructTag(`json:"\\bad"`),
-	}})
-	value := reflect.New(valueType).Elem().Interface()
-	if _, err := MarshalJSONWithLimit(value, 1024); err == nil ||
-		!strings.Contains(err.Error(), "size limit") {
-		t.Fatalf("long fallback JSON field = %v, want size limit", err)
+		!strings.Contains(err.Error(), "unsupported JSON struct") {
+		t.Fatalf("reflected struct = %v, want unsupported-struct error", err)
 	}
 }
 

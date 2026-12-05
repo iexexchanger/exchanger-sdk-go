@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/iexexchanger/exchanger-sdk-go/api"
@@ -21,13 +22,15 @@ const maxRequestDepth = 64
 const maxRequestFieldTagBytes int64 = 8 << 10
 
 var jsonRawMessageType = reflect.TypeFor[json.RawMessage]()
+var jsonNumberType = reflect.TypeFor[json.Number]()
 var jsonMarshalerType = reflect.TypeFor[json.Marshaler]()
 var textMarshalerType = reflect.TypeFor[encoding.TextMarshaler]()
 
 // MarshalJSONWithLimit bounds caller-owned data before invoking json.Marshal,
 // then checks the exact serialized size. It rejects deep, excessively broad,
-// or custom-marshaled values whose output cannot be bounded from their fields.
-// The SDK's FeeSelection and json.RawMessage have explicit bounded handling.
+// or custom-marshaled values and arbitrary structs whose output cannot be
+// bounded from JSON-native fields. The SDK's own typed request models,
+// FeeSelection, and json.RawMessage have explicit bounded handling.
 func MarshalJSONWithLimit(body any, maxBytes int64) ([]byte, error) {
 	if maxBytes <= 0 {
 		return nil, &api.RequestError{Reason: "JSON request size limit must be positive"}
@@ -79,21 +82,36 @@ func (guard *jsonInputGuard) addBytes(size int64) error {
 // and node budget stops cycles and broad objects before the JSON encoder sorts
 // maps or grows its output buffer.
 func (guard *jsonInputGuard) visit(value reflect.Value, depth int) error {
+	return guard.visitValue(value, depth, false)
+}
+
+// visitValue tracks whether an anonymous field is flattened into its parent
+// object, so its struct does not receive a second pair of JSON braces.
+func (guard *jsonInputGuard) visitValue(value reflect.Value, depth int, inline bool) error {
 	if depth > maxRequestDepth || guard.nodes >= maxRequestNodes {
 		return &api.RequestError{Reason: "JSON request exceeds the complexity limit"}
 	}
 	guard.nodes++
 	if !value.IsValid() {
+		if inline {
+			return nil
+		}
 		return guard.addBytes(4)
 	}
 
 	for value.Kind() == reflect.Interface {
 		if value.IsNil() {
+			if inline {
+				return nil
+			}
 			return guard.addBytes(4)
 		}
 		value = value.Elem()
 	}
 	if value.Kind() == reflect.Pointer && value.IsNil() {
+		if inline {
+			return nil
+		}
 		return guard.addBytes(4)
 	}
 
@@ -106,10 +124,19 @@ func (guard *jsonInputGuard) visit(value reflect.Value, depth int) error {
 	if hasCustomJSONEncoding(value) {
 		return &api.RequestError{Reason: "request body contains an unsupported JSON marshaler"}
 	}
+	if value.Type() == jsonNumberType {
+		// The standard encoder emits json.Number without string quotes and
+		// treats its empty spelling as the single digit zero.
+		spelling := value.String()
+		if spelling == "" {
+			return guard.addBytes(1)
+		}
+		return guard.addBytes(int64(len(spelling)))
+	}
 
 	switch value.Kind() {
 	case reflect.Pointer:
-		return guard.visit(value.Elem(), depth+1)
+		return guard.visitValue(value.Elem(), depth+1, inline)
 	case reflect.String:
 		return guard.stringValue(value.String())
 	case reflect.Map:
@@ -124,7 +151,7 @@ func (guard *jsonInputGuard) visit(value reflect.Value, depth int) error {
 			if err := guard.mapKey(iterator.Key()); err != nil {
 				return err
 			}
-			if err := guard.visit(iterator.Value(), depth+1); err != nil {
+			if err := guard.visitValue(iterator.Value(), depth+1, false); err != nil {
 				return err
 			}
 		}
@@ -160,14 +187,27 @@ func (guard *jsonInputGuard) visit(value reflect.Value, depth int) error {
 			return err
 		}
 		for index := 0; index < value.Len(); index++ {
-			if err := guard.visit(value.Index(index), depth+1); err != nil {
+			if err := guard.visitValue(value.Index(index), depth+1, false); err != nil {
 				return err
 			}
 		}
 		return nil
 	case reflect.Struct:
+		if !isSDKRequestStruct(value.Type()) {
+			return &api.RequestError{Reason: "request body contains an unsupported JSON struct"}
+		}
+		if !inline {
+			if err := guard.addBytes(2); err != nil {
+				return err
+			}
+		}
+		var namedFields int
+		countFieldPunctuation := value.NumField() <= 64
 		for index := 0; index < value.NumField(); index++ {
 			field := value.Type().Field(index)
+			if field.Anonymous {
+				countFieldPunctuation = false
+			}
 			if field.PkgPath != "" && !field.Anonymous {
 				continue
 			}
@@ -180,7 +220,11 @@ func (guard *jsonInputGuard) visit(value reflect.Value, depth int) error {
 			if tag == "-" {
 				continue
 			}
-			name, options, _ := strings.Cut(tag, ",")
+			tagName, options, _ := strings.Cut(tag, ",")
+			if !isValidJSONTag(tagName) {
+				tagName = ""
+			}
+			name := tagName
 			if name == "" {
 				name = field.Name
 			}
@@ -188,12 +232,24 @@ func (guard *jsonInputGuard) visit(value reflect.Value, depth int) error {
 			if strings.Contains(","+options+",", ",omitempty,") && isJSONEmptyValue(fieldValue) {
 				continue
 			}
-			if !field.Anonymous || tag != "" {
-				if err := guard.fieldName(name, field.Name); err != nil {
+			if strings.Contains(","+options+",", ",omitzero,") {
+				countFieldPunctuation = false
+			}
+			inlineField := field.Anonymous && tagName == ""
+			if !inlineField {
+				if err := guard.fieldName(name); err != nil {
 					return err
 				}
+				if !field.Anonymous {
+					namedFields++
+				}
 			}
-			if err := guard.visit(fieldValue, depth+1); err != nil {
+			if err := guard.visitValue(fieldValue, depth+1, inlineField); err != nil {
+				return err
+			}
+		}
+		if countFieldPunctuation && namedFields > 0 && uniqueDirectJSONNames(value.Type()) {
+			if err := guard.addBytes(int64(4*namedFields - 1)); err != nil {
 				return err
 			}
 		}
@@ -216,6 +272,24 @@ func (guard *jsonInputGuard) visit(value reflect.Value, depth int) error {
 		return guard.addBytes(size)
 	default:
 		return &api.RequestError{Reason: "request body could not be encoded as JSON"}
+	}
+}
+
+// isSDKRequestStruct permits the SDK's typed request models while requiring
+// caller-supplied dynamic fields to use JSON-native maps, slices, and scalars.
+// Arbitrary structs can hide encoder work behind tags and field promotion.
+func isSDKRequestStruct(valueType reflect.Type) bool {
+	switch valueType.PkgPath() {
+	case "github.com/iexexchanger/exchanger-sdk-go/api",
+		"github.com/iexexchanger/exchanger-sdk-go/api/account",
+		"github.com/iexexchanger/exchanger-sdk-go/api/exchange",
+		"github.com/iexexchanger/exchanger-sdk-go/api/partner",
+		"github.com/iexexchanger/exchanger-sdk-go/api/platform",
+		"github.com/iexexchanger/exchanger-sdk-go/api/verification",
+		"github.com/iexexchanger/exchanger-sdk-go/api/webhooks":
+		return true
+	default:
+		return false
 	}
 }
 
@@ -269,22 +343,63 @@ func floatJSONBytes(value float64, bits int) (int64, error) {
 	return int64(length), nil
 }
 
-// fieldName charges the larger of the tag and Go identifier encodings. The
-// standard encoder can fall back to the identifier for an invalid JSON tag.
-func (guard *jsonInputGuard) fieldName(tagName, goName string) error {
-	remaining := guard.maxBytes - guard.dynamicBytes
-	tagBytes, tagWithinLimit := escapedStringBytes(tagName, remaining)
-	if !tagWithinLimit {
+// fieldName charges the selected JSON name, including fallback to the Go
+// identifier for an invalid tag, without charging a discarded alternative.
+func (guard *jsonInputGuard) fieldName(name string) error {
+	nameBytes, withinLimit := escapedStringBytes(name, guard.maxBytes-guard.dynamicBytes)
+	if !withinLimit {
 		return &api.RequestError{Reason: "JSON request exceeds the size limit"}
 	}
-	goBytes, goWithinLimit := escapedStringBytes(goName, remaining)
-	if !goWithinLimit {
-		return &api.RequestError{Reason: "JSON request exceeds the size limit"}
+	return guard.addBytes(nameBytes)
+}
+
+// uniqueDirectJSONNames checks whether direct exported fields can be counted
+// without accidentally charging fields discarded by name conflict resolution.
+// Large reflected struct types keep the conservative brace-only bound.
+func uniqueDirectJSONNames(valueType reflect.Type) bool {
+	for first := 0; first < valueType.NumField(); first++ {
+		firstField := valueType.Field(first)
+		if firstField.Anonymous || firstField.PkgPath != "" || firstField.Tag.Get("json") == "-" {
+			continue
+		}
+		firstName := directJSONName(firstField)
+		for second := first + 1; second < valueType.NumField(); second++ {
+			secondField := valueType.Field(second)
+			if secondField.Anonymous || secondField.PkgPath != "" || secondField.Tag.Get("json") == "-" {
+				continue
+			}
+			if firstName == directJSONName(secondField) {
+				return false
+			}
+		}
 	}
-	if goBytes > tagBytes {
-		tagBytes = goBytes
+	return true
+}
+
+// directJSONName resolves the field name using the same tag validity rule as
+// encoding/json, so the budget follows the name that actually appears.
+func directJSONName(field reflect.StructField) string {
+	name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+	if isValidJSONTag(name) {
+		return name
 	}
-	return guard.addBytes(tagBytes)
+	return field.Name
+}
+
+// isValidJSONTag follows encoding/json's permitted field-name characters.
+// Invalid names fall back to the Go identifier during field selection.
+func isValidJSONTag(name string) bool {
+	if name == "" {
+		return false
+	}
+	for _, character := range name {
+		switch {
+		case strings.ContainsRune("!#$%&()*+-./:;<=>?@[]^_{|}~ ", character):
+		case !unicode.IsLetter(character) && !unicode.IsDigit(character):
+			return false
+		}
+	}
+	return true
 }
 
 // feeSelection follows the SDK's custom JSON representation. Counting its
