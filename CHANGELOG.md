@@ -9,6 +9,7 @@
 - Limited opaque path identifiers to 2 KiB and complete escaped API paths to 8 KiB before building or sending requests.
 - Avoided copying long query paths for omitted branches and bounded cumulative query traversal work.
 - Redacted one-time webhook signing secrets from endpoint formatting, structured logs, and JSON; secret receipts omit raw result JSON while retaining explicit secret access.
+- Redacted webhook destination URLs from endpoint diagnostics and omitted raw result JSON for endpoint reads and updates, while retaining explicit typed URL access.
 - Closed incompatible numeric and string `fmt` verb leaks for configuration, webhook endpoints, and webhook verifiers; configuration diagnostics also omit origin, locale, and transport to avoid exposing encoded credentials.
 - Protected root, service, and internal HTTP client diagnostics from recursively formatting stored API credentials.
 - Bounded multipart uploads before request buffering and signing, with a configurable 64 MiB default that accommodates route-field files.

@@ -10,7 +10,8 @@ import (
 
 // Endpoint identifies a webhook subscription, its configuration and delivery summary.
 // Secret is available only after creation or rotation. Store it securely.
-// Diagnostic formatting and JSON serialization redact that one-time value.
+// Diagnostic formatting and JSON serialization redact the one-time value and
+// URL, whose query string may contain a receiver credential.
 type Endpoint struct {
 	ID                string   `json:"id"`
 	Name              string   `json:"name"`
@@ -39,11 +40,14 @@ func (endpoint Endpoint) SigningSecret() (string, bool) {
 	return *endpoint.Secret, true
 }
 
-// MarshalJSON redacts the signing secret while preserving the endpoint's
-// ordinary JSON fields. It is intended for diagnostics, not secret persistence.
+// MarshalJSON redacts the signing secret and destination URL. It is intended
+// for diagnostics; use the exported fields explicitly for application logic.
 func (endpoint Endpoint) MarshalJSON() ([]byte, error) {
 	type endpointJSON Endpoint
 	safe := endpointJSON(endpoint)
+	if safe.URL != "" {
+		safe.URL = "[redacted]"
+	}
 	if safe.Secret != nil {
 		redacted := "[redacted]"
 		safe.Secret = &redacted
@@ -51,27 +55,28 @@ func (endpoint Endpoint) MarshalJSON() ([]byte, error) {
 	return json.Marshal(safe)
 }
 
-// String formats an endpoint without disclosing its one-time signing secret.
+// String formats an endpoint without disclosing its secret or destination URL.
 func (endpoint Endpoint) String() string {
 	encoded, err := endpoint.MarshalJSON()
 	if err != nil {
-		return "webhooks.Endpoint{Secret:[redacted]}"
+		return "webhooks.Endpoint{URL:[redacted], Secret:[redacted]}"
 	}
 	return string(encoded)
 }
 
-// GoString also redacts the signing secret in Go-syntax diagnostics.
+// GoString also redacts the secret and URL in Go-syntax diagnostics.
 func (endpoint Endpoint) GoString() string {
 	return endpoint.String()
 }
 
-// LogValue redacts the signing secret in standard structured logs.
+// LogValue redacts the secret and URL in standard structured logs.
 func (endpoint Endpoint) LogValue() slog.Value {
 	return slog.StringValue(endpoint.String())
 }
 
 // Format writes only the redacted endpoint for fmt verbs delegated to custom
-// formatters. Secret is a pointer, so fmt's special %p handling cannot print it.
+// formatters. The signing secret is a pointer, so fmt's special %p handling
+// cannot print it.
 func (endpoint Endpoint) Format(state fmt.State, verb rune) {
 	formatSecretSafe(state, verb, endpoint.String())
 }

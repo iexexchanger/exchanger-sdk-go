@@ -2,6 +2,7 @@ package httpclient
 
 import (
 	"encoding/json"
+	"math"
 	"net/http"
 	"reflect"
 	"strings"
@@ -129,6 +130,95 @@ func TestJSONPreflightPreservesExactScalarBoundary(t *testing.T) {
 	if _, err := MarshalJSONWithLimit(value, int64(len(expected)-1)); err == nil ||
 		!strings.Contains(err.Error(), "size limit") {
 		t.Fatalf("one byte below exact limit = %v, want size limit", err)
+	}
+}
+
+// TestJSONPreflightMeasuresFloatSpellings compares preflight widths with the
+// standard encoder around exponent cutoffs and at the exact request limit.
+func TestJSONPreflightMeasuresFloatSpellings(t *testing.T) {
+	type namedFloat32 float32
+	type namedFloat64 float64
+
+	tests := []struct {
+		name  string
+		value any
+	}{
+		{name: "float64 zero", value: float64(0)},
+		{name: "float64 negative zero", value: math.Copysign(0, -1)},
+		{name: "float64 below lower cutoff", value: math.Nextafter(1e-6, 0)},
+		{name: "float64 at lower cutoff", value: float64(1e-6)},
+		{name: "float64 below upper cutoff", value: math.Nextafter(1e21, 0)},
+		{name: "float64 at upper cutoff", value: float64(1e21)},
+		{name: "float64 max", value: math.MaxFloat64},
+		{name: "float64 minimum positive", value: math.SmallestNonzeroFloat64},
+		{name: "named float64", value: namedFloat64(-1.2345678901234567e-9)},
+		{name: "float32 negative zero", value: float32(math.Copysign(0, -1))},
+		{name: "float32 below lower cutoff", value: math.Nextafter32(1e-6, 0)},
+		{name: "float32 at lower cutoff", value: float32(1e-6)},
+		{name: "float32 below upper cutoff", value: math.Nextafter32(1e21, 0)},
+		{name: "float32 at upper cutoff", value: float32(1e21)},
+		{name: "float32 max", value: float32(math.MaxFloat32)},
+		{name: "named float32", value: namedFloat32(-1.234567e-9)},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			value := reflect.ValueOf(test.value)
+			expectedNumber, err := json.Marshal(test.value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			width, err := floatJSONBytes(value.Float(), value.Type().Bits())
+			if err != nil || width != int64(len(expectedNumber)) {
+				t.Fatalf("preflight width = %d, error = %v, encoded number = %q", width, err, expectedNumber)
+			}
+
+			body := map[string]any{"value": test.value}
+			expectedBody, err := json.Marshal(body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			actual, err := MarshalJSONWithLimit(body, int64(len(expectedBody)))
+			if err != nil || string(actual) != string(expectedBody) {
+				t.Fatalf("at exact limit: JSON = %q, error = %v, want %q", actual, err, expectedBody)
+			}
+			if _, err := MarshalJSONWithLimit(body, int64(len(expectedBody)-1)); err == nil ||
+				!strings.Contains(err.Error(), "size limit") {
+				t.Fatalf("one byte below exact limit = %v, want size limit", err)
+			}
+		})
+	}
+}
+
+// TestJSONPreflightRejectsLargeFloatCollectionBeforeEncoding verifies that
+// long finite spellings consume the configured budget during traversal, well
+// before the encoder could allocate the full array or sort a containing map.
+func TestJSONPreflightRejectsLargeFloatCollectionBeforeEncoding(t *testing.T) {
+	const maxBytes int64 = 64 << 10
+	values := make([]float64, 32_000)
+	for index := range values {
+		values[index] = math.MaxFloat64
+	}
+	body := map[string]any{"stress": values}
+	guard := jsonInputGuard{maxBytes: maxBytes}
+	err := guard.visit(reflect.ValueOf(body), 0)
+	if err == nil || !strings.Contains(err.Error(), "size limit") || guard.nodes >= 4_000 {
+		t.Fatalf("preflight = %v, visited nodes = %d; want early size rejection", err, guard.nodes)
+	}
+	if _, err := MarshalJSONWithLimit(body, maxBytes); err == nil ||
+		!strings.Contains(err.Error(), "size limit") {
+		t.Fatalf("oversized float collection = %v, want size limit", err)
+	}
+}
+
+// TestJSONPreflightRejectsNonFiniteFloats keeps unsupported JSON numbers out
+// of the encoder for both built-in widths and nested dynamic request fields.
+func TestJSONPreflightRejectsNonFiniteFloats(t *testing.T) {
+	values := []any{math.NaN(), math.Inf(1), math.Inf(-1), float32(math.Inf(1))}
+	for _, value := range values {
+		if _, err := MarshalJSONWithLimit(map[string]any{"number": value}, 1024); err == nil ||
+			!strings.Contains(err.Error(), "could not be encoded as JSON") {
+			t.Fatalf("non-finite number %T = %v, want JSON encoding error", value, err)
+		}
 	}
 }
 

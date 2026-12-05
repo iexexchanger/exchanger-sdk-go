@@ -209,9 +209,11 @@ func (guard *jsonInputGuard) visit(value reflect.Value, depth int) error {
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
 		return guard.addBytes(unsignedJSONBytes(value.Uint()))
 	case reflect.Float32, reflect.Float64:
-		// Every finite float occupies at least one byte. The exact encoder
-		// output, including exponent formatting, is checked after marshaling.
-		return guard.addBytes(1)
+		size, err := floatJSONBytes(value.Float(), value.Type().Bits())
+		if err != nil {
+			return err
+		}
+		return guard.addBytes(size)
 	default:
 		return &api.RequestError{Reason: "request body could not be encoded as JSON"}
 	}
@@ -240,6 +242,31 @@ func integerJSONBytes(value int64) int64 {
 func unsignedJSONBytes(value uint64) int64 {
 	var digits [32]byte
 	return int64(len(strconv.AppendUint(digits[:0], value, 10)))
+}
+
+// floatJSONBytes measures the finite spelling selected by encoding/json for
+// float32 or float64, including its exponent thresholds and short exponents.
+// It uses a stack buffer so preflight never builds an aggregate JSON body.
+func floatJSONBytes(value float64, bits int) (int64, error) {
+	if math.IsNaN(value) || math.IsInf(value, 0) {
+		return 0, &api.RequestError{Reason: "request body could not be encoded as JSON"}
+	}
+
+	abs := math.Abs(value)
+	format := byte('f')
+	if abs != 0 && (bits == 64 && (abs < 1e-6 || abs >= 1e21) ||
+		bits == 32 && (float32(abs) < 1e-6 || float32(abs) >= 1e21)) {
+		format = 'e'
+	}
+
+	var digits [64]byte
+	encoded := strconv.AppendFloat(digits[:0], value, format, -1, bits)
+	length := len(encoded)
+	if format == 'e' && length >= 4 && encoded[length-4] == 'e' &&
+		encoded[length-3] == '-' && encoded[length-2] == '0' {
+		length--
+	}
+	return int64(length), nil
 }
 
 // fieldName charges the larger of the tag and Go identifier encodings. The

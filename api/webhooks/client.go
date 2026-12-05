@@ -35,6 +35,8 @@ func New(executor *httpclient.Executor) *Client {
 // List returns the integration's endpoints, supported event catalog, and limits.
 func (c *Client) List(ctx context.Context, options ...api.RequestOptions) (api.Response[ListResult], error) {
 	response, err := send[ListResult](ctx, c, http.MethodGet, collectionPath, nil, nil, options)
+	// The original JSON may contain a credential in an endpoint URL query.
+	response.RawResult = nil
 	valid := response.Result.Endpoints != nil && response.Result.Events != nil && response.Result.Limits != nil
 	for _, endpoint := range response.Result.Endpoints {
 		valid = valid && validEndpoint(endpoint)
@@ -49,6 +51,7 @@ func (c *Client) Get(ctx context.Context, endpointID string, options ...api.Requ
 		return api.Response[EndpointResult]{}, err
 	}
 	response, err := send[EndpointResult](ctx, c, http.MethodGet, path, nil, nil, options)
+	response.RawResult = nil
 	return requireWebhookResult(response, err, validEndpoint(response.Result.Endpoint), "invalid webhook endpoint result")
 }
 
@@ -70,6 +73,7 @@ func (c *Client) Update(ctx context.Context, endpointID string, input UpdateRequ
 		return api.Response[EndpointResult]{}, err
 	}
 	response, err := send[EndpointResult](ctx, c, http.MethodPatch, path, nil, input, options)
+	response.RawResult = nil
 	return requireWebhookResult(response, err, validEndpoint(response.Result.Endpoint), "invalid webhook endpoint result")
 }
 

@@ -210,7 +210,7 @@ func TestMalformedSecretReceiptOmitsRawResult(t *testing.T) {
 }
 
 // TestSigningSecretIsAbsentOnEndpointReads confirms that ordinary endpoint
-// reads retain RawResult but never claim to contain a one-time secret.
+// reads never claim to contain a one-time secret or expose raw destination JSON.
 func TestSigningSecretIsAbsentOnEndpointReads(t *testing.T) {
 	client := endpointTestClient(t, http.StatusOK, `{"endpoint":`+validEndpointJSON+`}`)
 	response, err := client.Get(t.Context(), "endpoint-123")
@@ -220,8 +220,78 @@ func TestSigningSecretIsAbsentOnEndpointReads(t *testing.T) {
 	if secret, present := response.Result.Endpoint.SigningSecret(); present || secret != "" {
 		t.Fatal("ordinary endpoint read unexpectedly exposed a signing secret")
 	}
-	if len(response.RawResult) == 0 {
-		t.Fatal("ordinary endpoint read lost its original result JSON")
+	if response.RawResult != nil {
+		t.Fatal("ordinary endpoint read retained a potentially sensitive destination URL")
+	}
+}
+
+// TestEndpointResponsesOmitReceiverURLFromDiagnostics exercises decoded HTTP
+// responses, including lists whose original result JSON contains a URL query.
+func TestEndpointResponsesOmitReceiverURLFromDiagnostics(t *testing.T) {
+	const canary = "SYNTHETIC_ENDPOINT_RESPONSE_URL_TOKEN_NEVER_LOG"
+	const destination = "https://receiver.example.test/hook?token=" + canary
+	endpointJSON := `{"id":"endpoint-123","url":"` + destination + `","events":[],"status":"active","signing_algorithm":"hmac-sha256-v2","payload_version":"v2"}`
+
+	t.Run("get", func(t *testing.T) {
+		client := endpointTestClient(t, http.StatusOK, `{"endpoint":`+endpointJSON+`}`)
+		response, err := client.Get(t.Context(), "endpoint-123")
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertEndpointResponseURLRedacted(t, response, response.Result.Endpoint.URL, destination, canary)
+	})
+	t.Run("list", func(t *testing.T) {
+		client := endpointTestClient(t, http.StatusOK, `{"endpoints":[`+endpointJSON+`],"events":[],"limits":{}}`)
+		response, err := client.List(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(response.Result.Endpoints) != 1 {
+			t.Fatal("webhook list lost the endpoint")
+		}
+		assertEndpointResponseURLRedacted(t, response, response.Result.Endpoints[0].URL, destination, canary)
+	})
+	t.Run("update", func(t *testing.T) {
+		client := endpointTestClient(t, http.StatusOK, `{"endpoint":`+endpointJSON+`}`)
+		response, err := client.Update(t.Context(), "endpoint-123", UpdateRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertEndpointResponseURLRedacted(t, response, response.Result.Endpoint.URL, destination, canary)
+	})
+}
+
+// assertEndpointResponseURLRedacted checks explicit URL access and routine
+// diagnostics for a typed endpoint-bearing response.
+func assertEndpointResponseURLRedacted[T any](t *testing.T, response api.Response[T], actualURL, destination, canary string) {
+	t.Helper()
+	if actualURL != destination || response.RawResult != nil {
+		t.Fatal("endpoint URL access changed or raw destination JSON was retained")
+	}
+	encodedValue, err := json.Marshal(response)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encodedPointer, err := json.Marshal(&response)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logOutput bytes.Buffer
+	slog.New(slog.NewJSONHandler(&logOutput, nil)).Info("webhook response",
+		"value", response, "pointer", &response)
+	outputs := map[string]string{
+		"JSON value":   string(encodedValue),
+		"JSON pointer": string(encodedPointer),
+		"slog":         logOutput.String(),
+	}
+	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%d"} {
+		outputs["fmt value "+verb] = fmt.Sprintf(verb, response)
+		outputs["fmt pointer "+verb] = fmt.Sprintf(verb, &response)
+	}
+	for name, output := range outputs {
+		if strings.Contains(output, canary) || strings.Contains(output, destination) {
+			t.Errorf("%s exposed the receiver URL: %s", name, output)
+		}
 	}
 }
 

@@ -74,3 +74,44 @@ func TestSecretBearingValuesFormatSafelyForEveryVerb(t *testing.T) {
 		t.Fatal("diagnostic formatting changed the explicit signing secret")
 	}
 }
+
+// TestEndpointURLDiagnosticsOmitReceiverCredentials verifies that a receiver
+// token in the destination query remains available explicitly but not in
+// ordinary formatting, JSON, or structured logging.
+func TestEndpointURLDiagnosticsOmitReceiverCredentials(t *testing.T) {
+	const canary = "SYNTHETIC_ENDPOINT_URL_TOKEN_NEVER_LOG"
+	const destination = "https://receiver.example.test/hook?token=" + canary
+	endpoint := Endpoint{ID: "endpoint-123", URL: destination}
+	if endpoint.URL != destination {
+		t.Fatal("diagnostic redaction changed the explicit destination URL")
+	}
+
+	encodedValue, err := json.Marshal(endpoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encodedPointer, err := json.Marshal(&endpoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logOutput bytes.Buffer
+	slog.New(slog.NewJSONHandler(&logOutput, nil)).Info("webhook endpoint",
+		"value", endpoint, "pointer", &endpoint)
+	outputs := map[string]string{
+		"JSON value":   string(encodedValue),
+		"JSON pointer": string(encodedPointer),
+		"slog":         logOutput.String(),
+	}
+	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%d", "%x"} {
+		outputs["fmt value "+verb] = fmt.Sprintf(verb, endpoint)
+		outputs["fmt pointer "+verb] = fmt.Sprintf(verb, &endpoint)
+	}
+	for name, output := range outputs {
+		if strings.Contains(output, canary) || strings.Contains(output, destination) {
+			t.Errorf("%s exposed the receiver URL: %s", name, output)
+		}
+		if !strings.Contains(output, "[redacted]") {
+			t.Errorf("%s omitted the URL redaction marker: %s", name, output)
+		}
+	}
+}
