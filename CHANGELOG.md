@@ -6,14 +6,17 @@
 - Redacted client credentials from common formatting, structured logging, and JSON serialization of `Config`.
 - Made the response body limit configurable with a 16 MiB default and an independent JSON token budget before typed decoding.
 - Bounded query parameter count and encoded size before URL escaping, sorting, or joining; each limit can be configured for larger installations.
+- Limited opaque path identifiers to 2 KiB and complete escaped API paths to 8 KiB before building or sending requests.
 - Avoided copying long query paths for omitted branches and bounded cumulative query traversal work.
 - Redacted one-time webhook signing secrets from endpoint formatting, structured logs, and JSON; secret receipts omit raw result JSON while retaining explicit secret access.
 - Closed incompatible numeric and string `fmt` verb leaks for configuration, webhook endpoints, and webhook verifiers; configuration diagnostics also omit origin, locale, and transport to avoid exposing encoded credentials.
 - Protected root, service, and internal HTTP client diagnostics from recursively formatting stored API credentials.
 - Bounded multipart uploads before request buffering and signing, with a configurable 64 MiB default that accommodates route-field files.
 - Bounded raw and typed JSON requests before copying or encoding; order recovery JSON uses the same default limit with an explicit larger-limit option.
+- Counted mandatory scalar, key, quote, and collection bytes during JSON preflight so broad primitive inputs cannot consume encoder resources under a small configured limit.
 - Removed sensitive query values from retained HTTP transport errors while preserving their underlying cause for error matching.
 - Removed server-supplied code, message, and details from routine `APIError` formatting, structured logs, and JSON diagnostics; raw fields remain available for explicit application handling.
+- Redacted response metadata and transport causes from routine `ProtocolError` and `TransportError` formatting, structured logs, and JSON while retaining explicit metadata and error unwrapping.
 - Rejected null success results and incomplete order or payout write receipts as protocol errors with HTTP metadata.
 - Rejected incomplete order, quote, route, and payment reads so malformed success envelopes cannot masquerade as usable results.
 - Checked partner payout methods, previews, payouts, statistics, and account profile identity or money fields before returning successful reads.

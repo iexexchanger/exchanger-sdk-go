@@ -238,6 +238,11 @@ func withoutRequestURL(err error) error {
 // operationURL retains pre-escaped path segments and uses the canonical query
 // as the actual URI query so the signed parameters cannot drift from the wire.
 func operationURL(origin url.URL, path string, query api.Query, maxQueryPairs int, maxQueryBytes int64) (url.URL, error) {
+	// Bound the caller-facing path before concatenation, unescaping, splitting,
+	// and URL serialization can each allocate another copy of its bytes.
+	if len(path) > maxEscapedPathBytes-len("/api/v3") {
+		return url.URL{}, &api.RequestError{Reason: "request path exceeds the size limit"}
+	}
 	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") || strings.ContainsAny(path, "?#") {
 		return url.URL{}, &api.RequestError{Reason: "request path must identify an API endpoint"}
 	}

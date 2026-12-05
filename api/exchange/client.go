@@ -4,7 +4,6 @@ package exchange
 import (
 	"fmt"
 	"io"
-	"net/url"
 	"strconv"
 
 	"github.com/iexexchanger/exchanger-sdk-go/internal/httpclient"
@@ -52,7 +51,12 @@ func numericSegment(id int64) string {
 	return strconv.FormatInt(id, 10)
 }
 
-// orderPath escapes an opaque order identifier before placing it in the API path.
-func orderPath(base string, id string) string {
-	return base + "/" + url.PathEscape(id)
+// orderPath bounds and escapes an opaque order identifier before placing it
+// in the API path. An oversized identifier fails before URL escaping.
+func orderPath(base string, id string) (string, error) {
+	escapedID, err := httpclient.EscapePathSegment(id)
+	if err != nil {
+		return "", err
+	}
+	return base + "/" + escapedID, nil
 }

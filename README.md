@@ -60,9 +60,11 @@ The SDK uses a configurable timeout and stops at redirects. Its default signed t
 
 `Config.MaxUploadBytes` bounds each file before the SDK constructs and signs its multipart request. The default is 64 MiB, covering the JPcoin route-field maximum of 50 MB while other upload endpoints normally allow 10 MB. Lower it to match an installation's policy or raise it only when that installation accepts larger files and the caller has enough memory. An oversized upload returns `*api.RequestError` before a request is sent. Keep the file bytes unchanged until the call returns.
 
-`Config.MaxRequestBytes` bounds JSON requests before encoding or copying their body. The default is 4 MiB. Dynamic request fields must contain ordinary JSON values; custom JSON or text marshalers are rejected because their output cannot be bounded before they run. `OrderRequest.JSON()` uses the same default; use `JSONWithLimit` with a larger positive limit only if the client is configured with an equally large `MaxRequestBytes`. Oversized or overly complex JSON returns `*api.RequestError` before network dispatch.
+`Config.MaxRequestBytes` bounds JSON requests before encoding or copying their body. The default is 4 MiB. Preflight counts mandatory scalar, key, quote, and collection bytes so broad primitive arrays and maps also fail before the encoder builds them. Dynamic request fields must contain ordinary JSON values; custom JSON or text marshalers are rejected because their output cannot be bounded before they run. `OrderRequest.JSON()` uses the same default; use `JSONWithLimit` with a larger positive limit only if the client is configured with an equally large `MaxRequestBytes`. Oversized or overly complex JSON returns `*api.RequestError` before network dispatch.
 
 Query construction is bounded before URL escaping, sorting, or joining. `Config.MaxQueryPairs` defaults to 1,024 flattened parameters and `Config.MaxQueryBytes` to 64 KiB of encoded query text. Increase either limit only when the installation and its HTTP front end accept larger query strings. Over-limit queries return `*api.RequestError` before a request is sent.
+
+Opaque identifiers in API paths are limited to 2 KiB of raw bytes, and the complete escaped API path is limited to 8 KiB. Larger values return `*api.RequestError` locally before a request is sent.
 
 `Config` redacts the bearer token, HMAC secret, origin, locale, and transport in ordinary `fmt` diagnostics, incompatible numeric and string verbs, `slog`, and JSON. Root and service clients also hide their internal executors during formatting. Origin and locale are omitted because invalid values may contain encoded credentials. Go's `fmt` handles invalid `%p` on struct values such as `Config` or `APIError`, and invalid `%w` in `Sprintf`, before calling a custom formatter; do not use those formats on SDK values or log exported credential fields separately. Use `fmt.Errorf("%w", err)` when wrapping an error. JSON serialization intentionally cannot persist credentials: load them from a secret store when constructing a new client.
 
@@ -71,6 +73,8 @@ Transport failures retain the underlying cause for `errors.Is` and `errors.As` w
 Use `errors.As` with `*api.APIError` for API codes and error details, `*api.ProtocolError` for an invalid API response, and `*api.TransportError` for network failures. Response metadata includes request ID, correlation ID, server timestamp, HTTP status and the original `Retry-After` header when present.
 
 `APIError.Error()` returns fixed text and the numeric HTTP status. `fmt`, `slog`, and JSON diagnostics omit server-supplied code, message, details, and metadata payloads, which could echo credentials or customer data. The exported fields retain their original values for explicit application handling.
+
+`ProtocolError` and `TransportError` also omit response metadata and wrapped transport causes from routine `fmt`, `slog`, and JSON diagnostics. Their exported `Metadata` fields and `TransportError.Unwrap()` remain available when an application deliberately needs that detail.
 
 ## Exchange and payment
 
@@ -131,4 +135,4 @@ To verify real HTTP responses, set `IEX_SDK_TEST_ORIGIN`, `IEX_SDK_TEST_BEARER_T
 go test -run '^TestLivePing$' -count=1 -v .
 ```
 
-The test fixtures record the OpenAPI contract version and operation registry checksum in `testdata/contract/source.json`.
+The test fixtures identify the pinned JPcoin OpenAPI revision in `testdata/contract/source.json`.

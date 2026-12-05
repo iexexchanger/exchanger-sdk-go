@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/url"
 
 	"github.com/iexexchanger/exchanger-sdk-go/api"
 	"github.com/iexexchanger/exchanger-sdk-go/api/verification"
@@ -490,7 +489,11 @@ func isJSONObject(raw json.RawMessage) bool {
 // in the array of file tokens for that field when preparing or creating the order.
 // Missing tokens or public file IDs in a success result are protocol errors.
 func (c *Client) UploadFieldFile(ctx context.Context, routeID int64, group FieldGroup, fieldID int64, file api.Upload, options ...api.RequestOptions) (api.Response[FieldUploadResult], error) {
-	path := routesPath + "/" + numericSegment(routeID) + "/fields/" + url.PathEscape(string(group)) + "/" + numericSegment(fieldID) + "/files"
+	escapedGroup, err := httpclient.EscapePathSegment(string(group))
+	if err != nil {
+		return api.Response[FieldUploadResult]{}, err
+	}
+	path := routesPath + "/" + numericSegment(routeID) + "/fields/" + escapedGroup + "/" + numericSegment(fieldID) + "/files"
 	response, err := httpclient.Do[FieldUploadResult](ctx, c.executor, httpclient.Request{
 		Method: http.MethodPost, Path: path, Signed: true, File: &file, Options: api.ResolveOptions(options...),
 	})

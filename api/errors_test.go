@@ -3,6 +3,7 @@ package api_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -78,5 +79,105 @@ func TestAPIErrorDiagnosticsOmitServerText(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "HTTP 503") || len(err.Error()) > 100 {
 		t.Fatalf("generic error diagnostic lost its bounded HTTP status: %q", err.Error())
+	}
+}
+
+// TestProtocolErrorDiagnosticsOmitResponseMetadata preserves explicit tracing
+// access while keeping echoed customer data out of routine diagnostics.
+func TestProtocolErrorDiagnosticsOmitResponseMetadata(t *testing.T) {
+	const token = "synthetic-protocol-token-never-log"
+	const customer = "synthetic-protocol-customer-never-log"
+	err := api.ProtocolError{
+		Reason: token,
+		Metadata: api.Metadata{
+			HTTPStatus: 502, RequestID: customer, CorrelationID: token,
+			Filters:    json.RawMessage(`{"token":"` + token + `"}`),
+			Summary:    json.RawMessage(`{"customer":"` + customer + `"}`),
+			RetryAfter: customer,
+		},
+	}
+	if err.Reason != token || err.Metadata.RequestID != customer ||
+		!bytes.Contains(err.Metadata.Filters, []byte(token)) {
+		t.Fatal("explicit protocol error metadata was changed")
+	}
+	assertErrorDiagnosticsOmitCanaries(t, err, token, customer)
+	wrapped := fmt.Errorf("outer: %w", err)
+	if strings.Contains(wrapped.Error(), token) || strings.Contains(wrapped.Error(), customer) {
+		t.Fatal("wrapping a protocol error value disclosed response metadata")
+	}
+	if got, want := err.Error(), "exchanger: invalid API response (HTTP 502)"; got != want {
+		t.Fatalf("protocol error diagnostic = %q, want %q", got, want)
+	}
+}
+
+// TestTransportErrorDiagnosticsOmitCause preserves error classification while
+// preventing network causes and response metadata from entering routine logs.
+func TestTransportErrorDiagnosticsOmitCause(t *testing.T) {
+	const token = "synthetic-transport-token-never-log"
+	const customer = "synthetic-transport-customer-never-log"
+	sentinel := errors.New("synthetic classification")
+	cause := fmt.Errorf("transport echoed %s: %w", token, sentinel)
+	err := &api.TransportError{
+		Err: cause,
+		Metadata: api.Metadata{
+			HTTPStatus: 502, RequestID: customer, CorrelationID: token,
+			Filters:    json.RawMessage(`{"token":"` + token + `"}`),
+			Summary:    json.RawMessage(`{"customer":"` + customer + `"}`),
+			RetryAfter: customer,
+		},
+	}
+	if !errors.Is(err, sentinel) || err.Unwrap() != cause || err.Metadata.RequestID != customer {
+		t.Fatal("transport cause or explicit metadata was lost")
+	}
+	wrapped := fmt.Errorf("outer: %w", err)
+	if !errors.Is(wrapped, sentinel) || strings.Contains(wrapped.Error(), token) ||
+		strings.Contains(wrapped.Error(), customer) {
+		t.Fatal("wrapping lost transport classification or disclosed response data")
+	}
+	valueWrapped := fmt.Errorf("outer: %w", *err)
+	if !errors.Is(valueWrapped, sentinel) || strings.Contains(valueWrapped.Error(), token) ||
+		strings.Contains(valueWrapped.Error(), customer) {
+		t.Fatal("wrapping a copied transport error lost classification or disclosed response data")
+	}
+	var matchedValue api.TransportError
+	if !errors.As(valueWrapped, &matchedValue) || matchedValue.Unwrap() != cause {
+		t.Fatal("a copied transport error must retain its underlying cause")
+	}
+	assertErrorDiagnosticsOmitCanaries(t, *err, token, customer)
+}
+
+// assertErrorDiagnosticsOmitCanaries covers pointer and value serialization,
+// delegated fmt verbs, structured logging, and safe error wrapping.
+func assertErrorDiagnosticsOmitCanaries[T any](t *testing.T, value T, canaries ...string) {
+	t.Helper()
+	encodedValue, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encodedPointer, err := json.Marshal(&value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logOutput bytes.Buffer
+	slog.New(slog.NewJSONHandler(&logOutput, nil)).Info("SDK error", "value", value, "pointer", &value)
+	outputs := map[string]string{
+		"JSON value":   string(encodedValue),
+		"JSON pointer": string(encodedPointer),
+		"slog":         logOutput.String(),
+	}
+	nested := struct{ Failure T }{Failure: value}
+	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%d", "%f", "%t", "%x"} {
+		outputs["fmt value "+verb] = fmt.Sprintf(verb, value)
+		outputs["fmt pointer "+verb] = fmt.Sprintf(verb, &value)
+		if verb == "%v" || verb == "%+v" || verb == "%#v" {
+			outputs["fmt nested "+verb] = fmt.Sprintf(verb, nested)
+		}
+	}
+	for name, output := range outputs {
+		for _, canary := range canaries {
+			if strings.Contains(output, canary) {
+				t.Errorf("%s exposed %q: %s", name, canary, output)
+			}
+		}
 	}
 }

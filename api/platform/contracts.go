@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"net/url"
 
 	"github.com/iexexchanger/exchanger-sdk-go/api"
+	"github.com/iexexchanger/exchanger-sdk-go/internal/httpclient"
 )
 
 // ContractVersion describes one published API contract and its related schemas.
@@ -59,7 +59,11 @@ func (c *Client) PublicContracts(ctx context.Context, options ...api.RequestOpti
 
 // PublicContract looks up one published contract by its registry key without credentials.
 func (c *Client) PublicContract(ctx context.Context, key string, options ...api.RequestOptions) (api.Response[ContractResult], error) {
-	response, err := read[ContractResult](ctx, c, "/public/contracts/"+url.PathEscape(key), false, options)
+	escapedKey, err := httpclient.EscapePathSegment(key)
+	if err != nil {
+		return api.Response[ContractResult]{}, err
+	}
+	response, err := read[ContractResult](ctx, c, "/public/contracts/"+escapedKey, false, options)
 	return validatePlatformResult(response, err, validContract(response.Result.Contract), "invalid contract result")
 }
 
@@ -71,7 +75,11 @@ func (c *Client) PublicSchemas(ctx context.Context, options ...api.RequestOption
 
 // PublicSchema retrieves one published JSON Schema document without credentials.
 func (c *Client) PublicSchema(ctx context.Context, key string, options ...api.RequestOptions) (api.Response[SchemaResult], error) {
-	response, err := read[SchemaResult](ctx, c, "/public/schemas/"+url.PathEscape(key), false, options)
+	escapedKey, err := httpclient.EscapePathSegment(key)
+	if err != nil {
+		return api.Response[SchemaResult]{}, err
+	}
+	response, err := read[SchemaResult](ctx, c, "/public/schemas/"+escapedKey, false, options)
 	return validatePlatformResult(response, err, isJSONObject(response.Result.Schema), "invalid schema result")
 }
 
@@ -83,7 +91,11 @@ func (c *Client) Contracts(ctx context.Context, options ...api.RequestOptions) (
 
 // Contract reads one contract by its registry key through the signed endpoint.
 func (c *Client) Contract(ctx context.Context, key string, options ...api.RequestOptions) (api.Response[ContractResult], error) {
-	response, err := read[ContractResult](ctx, c, "/private/contracts/"+url.PathEscape(key), true, options)
+	escapedKey, err := httpclient.EscapePathSegment(key)
+	if err != nil {
+		return api.Response[ContractResult]{}, err
+	}
+	response, err := read[ContractResult](ctx, c, "/private/contracts/"+escapedKey, true, options)
 	return validatePlatformResult(response, err, validContract(response.Result.Contract), "invalid contract result")
 }
 
@@ -95,7 +107,11 @@ func (c *Client) Schemas(ctx context.Context, options ...api.RequestOptions) (ap
 
 // Schema retrieves one JSON Schema document through the signed endpoint.
 func (c *Client) Schema(ctx context.Context, key string, options ...api.RequestOptions) (api.Response[SchemaResult], error) {
-	response, err := read[SchemaResult](ctx, c, "/private/schemas/"+url.PathEscape(key), true, options)
+	escapedKey, err := httpclient.EscapePathSegment(key)
+	if err != nil {
+		return api.Response[SchemaResult]{}, err
+	}
+	response, err := read[SchemaResult](ctx, c, "/private/schemas/"+escapedKey, true, options)
 	return validatePlatformResult(response, err, isJSONObject(response.Result.Schema), "invalid schema result")
 }
 

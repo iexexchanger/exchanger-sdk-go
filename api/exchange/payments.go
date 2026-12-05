@@ -132,16 +132,24 @@ type PaymentTimelineItem struct {
 
 // PaymentStatus reads the independently recorded payment status and provider confirmation.
 func (c *OrdersClient) PaymentStatus(ctx context.Context, order string, options ...api.RequestOptions) (api.Response[OrderPaymentStatus], error) {
+	path, err := orderPath(ordersPath, order)
+	if err != nil {
+		return api.Response[OrderPaymentStatus]{}, err
+	}
 	response, err := httpclient.Do[OrderPaymentStatus](ctx, c.executor, httpclient.Request{
-		Method: http.MethodGet, Path: orderPath(ordersPath, order) + "/payment-status", Signed: true, Options: api.ResolveOptions(options...),
+		Method: http.MethodGet, Path: path + "/payment-status", Signed: true, Options: api.ResolveOptions(options...),
 	})
 	return validatePaymentStatus(response, err)
 }
 
 // PaymentInstructions reads the latest status and available checkout or transfer details.
 func (c *OrdersClient) PaymentInstructions(ctx context.Context, order string, options ...api.RequestOptions) (api.Response[PaymentInstructionsResult], error) {
+	path, err := orderPath(ordersPath, order)
+	if err != nil {
+		return api.Response[PaymentInstructionsResult]{}, err
+	}
 	response, err := httpclient.Do[PaymentInstructionsResult](ctx, c.executor, httpclient.Request{
-		Method: http.MethodGet, Path: orderPath(ordersPath, order) + "/payment-instructions",
+		Method: http.MethodGet, Path: path + "/payment-instructions",
 		Signed: true, Options: api.ResolveOptions(options...),
 	})
 	return validatePaymentInstructions(response, err)
@@ -150,8 +158,12 @@ func (c *OrdersClient) PaymentInstructions(ctx context.Context, order string, op
 // PreparePayment starts payment preparation with an empty POST body. Read the
 // resulting payment details with PaymentInstructions when the API marks them ready.
 func (c *OrdersClient) PreparePayment(ctx context.Context, order string, options ...api.RequestOptions) (api.Response[PaymentInstructionsResult], error) {
+	path, err := orderPath(ordersPath, order)
+	if err != nil {
+		return api.Response[PaymentInstructionsResult]{}, err
+	}
 	response, err := httpclient.Do[PaymentInstructionsResult](ctx, c.executor, httpclient.Request{
-		Method: http.MethodPost, Path: orderPath(ordersPath, order) + "/payment-instructions",
+		Method: http.MethodPost, Path: path + "/payment-instructions",
 		Signed: true, Options: api.ResolveOptions(options...),
 	})
 	return validatePaymentInstructions(response, err)

@@ -2,9 +2,9 @@ package verification
 
 import (
 	"context"
-	"net/url"
 
 	"github.com/iexexchanger/exchanger-sdk-go/api"
+	"github.com/iexexchanger/exchanger-sdk-go/internal/httpclient"
 )
 
 // IdentityRequest provides values keyed by a published form and its upload intent IDs.
@@ -147,12 +147,20 @@ func (c *Client) CreateIdentity(ctx context.Context, input IdentityRequest, opti
 
 // Identity reads an owned identity verification by UUID or supported legacy ID.
 func (c *Client) Identity(ctx context.Context, id string, options ...api.RequestOptions) (api.Response[IdentityResult], error) {
-	response, err := read[IdentityResult](ctx, c, "/private/verifications/identity/"+url.PathEscape(id), nil, options)
+	escapedID, err := httpclient.EscapePathSegment(id)
+	if err != nil {
+		return api.Response[IdentityResult]{}, err
+	}
+	response, err := read[IdentityResult](ctx, c, "/private/verifications/identity/"+escapedID, nil, options)
 	return validateIdentityResult(response, err)
 }
 
 // IdentityActions reads the current options for continuing an identity verification.
 func (c *Client) IdentityActions(ctx context.Context, id string, options ...api.RequestOptions) (api.Response[ActionsResult], error) {
-	response, err := read[ActionsResult](ctx, c, "/private/verifications/identity/"+url.PathEscape(id)+"/actions", nil, options)
+	escapedID, err := httpclient.EscapePathSegment(id)
+	if err != nil {
+		return api.Response[ActionsResult]{}, err
+	}
+	response, err := read[ActionsResult](ctx, c, "/private/verifications/identity/"+escapedID+"/actions", nil, options)
 	return validateActionsResult(response, err)
 }

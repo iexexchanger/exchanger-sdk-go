@@ -73,6 +73,65 @@ func TestTypedJSONRequestLimit(t *testing.T) {
 	}
 }
 
+// TestJSONPreflightRejectsPrimitiveCollectionsBeforeEncoding checks that a
+// small configured byte limit stops broad scalar arrays and maps before the
+// standard encoder visits or sorts their contents.
+func TestJSONPreflightRejectsPrimitiveCollectionsBeforeEncoding(t *testing.T) {
+	const maxBytes int64 = 1024
+	const itemCount = 10_000
+
+	numericKeys := make(map[int]int, itemCount)
+	for index := range itemCount {
+		numericKeys[index] = index
+	}
+
+	tests := []struct {
+		name  string
+		value any
+	}{
+		{name: "booleans", value: make([]bool, itemCount)},
+		{name: "integers", value: make([]int, itemCount)},
+		{name: "floats", value: make([]float64, itemCount)},
+		{name: "numeric map keys", value: numericKeys},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			guard := jsonInputGuard{maxBytes: maxBytes}
+			err := guard.visit(reflect.ValueOf(test.value), 0)
+			if err == nil || !strings.Contains(err.Error(), "size limit") || guard.nodes != 1 {
+				t.Fatalf("preflight = %v, visited nodes = %d; want early size rejection", err, guard.nodes)
+			}
+
+			if _, err := MarshalJSONWithLimit(test.value, maxBytes); err == nil ||
+				!strings.Contains(err.Error(), "size limit") {
+				t.Fatalf("oversized primitive collection = %v, want size limit", err)
+			}
+		})
+	}
+}
+
+// TestJSONPreflightPreservesExactScalarBoundary keeps mixed primitive values
+// and numeric map keys valid at their actual JSON length, then rejects one
+// byte less without changing the caller's body.
+func TestJSONPreflightPreservesExactScalarBoundary(t *testing.T) {
+	value := map[int]any{
+		-7: []any{true, false, nil, 42, 1.25, ""},
+		15: []byte{0, 1, 2},
+	}
+	expected, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	actual, err := MarshalJSONWithLimit(value, int64(len(expected)))
+	if err != nil || string(actual) != string(expected) {
+		t.Fatalf("at exact limit: JSON = %q, error = %v, want %q", actual, err, expected)
+	}
+	if _, err := MarshalJSONWithLimit(value, int64(len(expected)-1)); err == nil ||
+		!strings.Contains(err.Error(), "size limit") {
+		t.Fatalf("one byte below exact limit = %v, want size limit", err)
+	}
+}
+
 // TestJSONPreflightRejectsUnknownMarshalers ensures a dynamic field cannot
 // generate an unbounded result from a tiny input before the SDK's size check.
 func TestJSONPreflightRejectsUnknownMarshalers(t *testing.T) {

@@ -217,16 +217,24 @@ func (c *OrdersClient) List(ctx context.Context, query api.Query, options ...api
 
 // Owned reads one order through the account order endpoint.
 func (c *OrdersClient) Owned(ctx context.Context, order string, options ...api.RequestOptions) (api.Response[Order], error) {
+	path, err := orderPath(ownedOrdersPath, order)
+	if err != nil {
+		return api.Response[Order]{}, err
+	}
 	response, err := httpclient.Do[Order](ctx, c.executor, httpclient.Request{
-		Method: http.MethodGet, Path: orderPath(ownedOrdersPath, order), Signed: true, Options: api.ResolveOptions(options...),
+		Method: http.MethodGet, Path: path, Signed: true, Options: api.ResolveOptions(options...),
 	})
 	return validateOrderRead(response, err)
 }
 
 // Get reads an order by database ID, public ID or tracking ID.
 func (c *OrdersClient) Get(ctx context.Context, order string, options ...api.RequestOptions) (api.Response[Order], error) {
+	path, err := orderPath(ordersPath, order)
+	if err != nil {
+		return api.Response[Order]{}, err
+	}
 	response, err := httpclient.Do[Order](ctx, c.executor, httpclient.Request{
-		Method: http.MethodGet, Path: orderPath(ordersPath, order), Signed: true, Options: api.ResolveOptions(options...),
+		Method: http.MethodGet, Path: path, Signed: true, Options: api.ResolveOptions(options...),
 	})
 	return validateOrderRead(response, err)
 }
@@ -281,8 +289,12 @@ func (c *OrdersClient) create(ctx context.Context, body any, key string, options
 
 // Status reads the current status and complete order.
 func (c *OrdersClient) Status(ctx context.Context, order string, options ...api.RequestOptions) (api.Response[OrderStatus], error) {
+	path, err := orderPath(ordersPath, order)
+	if err != nil {
+		return api.Response[OrderStatus]{}, err
+	}
 	response, err := httpclient.Do[OrderStatus](ctx, c.executor, httpclient.Request{
-		Method: http.MethodGet, Path: orderPath(ordersPath, order) + "/status", Signed: true, Options: api.ResolveOptions(options...),
+		Method: http.MethodGet, Path: path + "/status", Signed: true, Options: api.ResolveOptions(options...),
 	})
 	if err != nil {
 		return response, err
@@ -295,8 +307,12 @@ func (c *OrdersClient) Status(ctx context.Context, order string, options ...api.
 
 // StatusSummary retrieves identifiers and status for a polling loop.
 func (c *OrdersClient) StatusSummary(ctx context.Context, order string, options ...api.RequestOptions) (api.Response[OrderStatusSummary], error) {
+	path, err := orderPath(ordersPath, order)
+	if err != nil {
+		return api.Response[OrderStatusSummary]{}, err
+	}
 	response, err := httpclient.Do[OrderStatusSummary](ctx, c.executor, httpclient.Request{
-		Method: http.MethodGet, Path: orderPath(ordersPath, order) + "/status-summary", Signed: true, Options: api.ResolveOptions(options...),
+		Method: http.MethodGet, Path: path + "/status-summary", Signed: true, Options: api.ResolveOptions(options...),
 	})
 	if err != nil {
 		return response, err
@@ -309,8 +325,12 @@ func (c *OrdersClient) StatusSummary(ctx context.Context, order string, options 
 
 // Actions reads the state transitions and verification requirements for an order.
 func (c *OrdersClient) Actions(ctx context.Context, order string, options ...api.RequestOptions) (api.Response[OrderActionsResult], error) {
+	path, err := orderPath(ordersPath, order)
+	if err != nil {
+		return api.Response[OrderActionsResult]{}, err
+	}
 	response, err := httpclient.Do[OrderActionsResult](ctx, c.executor, httpclient.Request{
-		Method: http.MethodGet, Path: orderPath(ordersPath, order) + "/actions", Signed: true, Options: api.ResolveOptions(options...),
+		Method: http.MethodGet, Path: path + "/actions", Signed: true, Options: api.ResolveOptions(options...),
 	})
 	if err != nil {
 		return response, err
@@ -353,8 +373,12 @@ func validateOrderStatuses(response api.Response[OrderStatuses], err error) (api
 // Confirm reports the owner's payment declaration for an order. Use
 // PaymentStatus to check whether the provider has confirmed payment.
 func (c *OrdersClient) Confirm(ctx context.Context, order string, input ConfirmRequest, options ...api.RequestOptions) (api.Response[OrderResult], error) {
+	path, err := orderPath(ordersPath, order)
+	if err != nil {
+		return api.Response[OrderResult]{}, err
+	}
 	response, err := httpclient.Do[OrderResult](ctx, c.executor, httpclient.Request{
-		Method: http.MethodPost, Path: orderPath(ordersPath, order) + "/confirm",
+		Method: http.MethodPost, Path: path + "/confirm",
 		Signed: true, Body: input, Options: api.ResolveOptions(options...),
 	})
 	return validateOrderResult(response, err)
@@ -362,16 +386,24 @@ func (c *OrdersClient) Confirm(ctx context.Context, order string, input ConfirmR
 
 // Cancel requests an order cancellation through the action endpoint.
 func (c *OrdersClient) Cancel(ctx context.Context, order string, options ...api.RequestOptions) (api.Response[OrderResult], error) {
+	path, err := orderPath(ordersPath, order)
+	if err != nil {
+		return api.Response[OrderResult]{}, err
+	}
 	response, err := httpclient.Do[OrderResult](ctx, c.executor, httpclient.Request{
-		Method: http.MethodPost, Path: orderPath(ordersPath, order) + "/cancel", Signed: true, Options: api.ResolveOptions(options...),
+		Method: http.MethodPost, Path: path + "/cancel", Signed: true, Options: api.ResolveOptions(options...),
 	})
 	return validateOrderResult(response, err)
 }
 
 // CancelByDelete requests an order cancellation through the DELETE alias.
 func (c *OrdersClient) CancelByDelete(ctx context.Context, order string, options ...api.RequestOptions) (api.Response[OrderResult], error) {
+	path, err := orderPath(ordersPath, order)
+	if err != nil {
+		return api.Response[OrderResult]{}, err
+	}
 	response, err := httpclient.Do[OrderResult](ctx, c.executor, httpclient.Request{
-		Method: http.MethodDelete, Path: orderPath(ordersPath, order), Signed: true, Options: api.ResolveOptions(options...),
+		Method: http.MethodDelete, Path: path, Signed: true, Options: api.ResolveOptions(options...),
 	})
 	return validateOrderResult(response, err)
 }

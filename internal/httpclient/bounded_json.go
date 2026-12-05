@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"math"
 	"reflect"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -53,9 +54,9 @@ func MarshalJSONWithLimit(body any, maxBytes int64) ([]byte, error) {
 	return encoded, nil
 }
 
-// jsonInputGuard bounds escaped dynamic bytes and traversal work before the
-// encoder allocates its output. Fixed field and punctuation bytes are checked
-// against the exact size after encoding; their count is bounded by nodes.
+// jsonInputGuard bounds a conservative serialized-size lower bound and
+// traversal work before the encoder allocates its output. The exact encoded
+// size is still checked after serialization because some encodings expand.
 type jsonInputGuard struct {
 	maxBytes     int64
 	dynamicBytes int64
@@ -64,7 +65,8 @@ type jsonInputGuard struct {
 	tagWorkLimit int64
 }
 
-// addBytes charges encoded dynamic bytes without integer overflow.
+// addBytes charges bytes that every encoding of the visited value must emit,
+// without allowing the running lower bound to overflow.
 func (guard *jsonInputGuard) addBytes(size int64) error {
 	if size > guard.maxBytes-guard.dynamicBytes {
 		return &api.RequestError{Reason: "JSON request exceeds the size limit"}
@@ -82,17 +84,17 @@ func (guard *jsonInputGuard) visit(value reflect.Value, depth int) error {
 	}
 	guard.nodes++
 	if !value.IsValid() {
-		return nil
+		return guard.addBytes(4)
 	}
 
 	for value.Kind() == reflect.Interface {
 		if value.IsNil() {
-			return nil
+			return guard.addBytes(4)
 		}
 		value = value.Elem()
 	}
 	if value.Kind() == reflect.Pointer && value.IsNil() {
-		return nil
+		return guard.addBytes(4)
 	}
 
 	if raw, ok := rawJSONValue(value); ok {
@@ -112,7 +114,10 @@ func (guard *jsonInputGuard) visit(value reflect.Value, depth int) error {
 		return guard.stringValue(value.String())
 	case reflect.Map:
 		if value.IsNil() {
-			return nil
+			return guard.addBytes(4)
+		}
+		if err := guard.collectionPunctuation(value.Len()); err != nil {
+			return err
 		}
 		iterator := value.MapRange()
 		for iterator.Next() {
@@ -130,6 +135,12 @@ func (guard *jsonInputGuard) visit(value reflect.Value, depth int) error {
 			!elementType.Implements(jsonMarshalerType) && !elementType.Implements(textMarshalerType) &&
 			!reflect.PointerTo(elementType).Implements(jsonMarshalerType) &&
 			!reflect.PointerTo(elementType).Implements(textMarshalerType) {
+			if value.IsNil() {
+				return guard.addBytes(4)
+			}
+			if err := guard.addBytes(2); err != nil {
+				return err
+			}
 			length := int64(value.Len())
 			groups := length / 3
 			if length%3 != 0 {
@@ -140,8 +151,14 @@ func (guard *jsonInputGuard) visit(value reflect.Value, depth int) error {
 			}
 			return guard.addBytes(groups * 4)
 		}
+		if value.IsNil() {
+			return guard.addBytes(4)
+		}
 		fallthrough
 	case reflect.Array:
+		if err := guard.collectionPunctuation(value.Len()); err != nil {
+			return err
+		}
 		for index := 0; index < value.Len(); index++ {
 			if err := guard.visit(value.Index(index), depth+1); err != nil {
 				return err
@@ -182,13 +199,47 @@ func (guard *jsonInputGuard) visit(value reflect.Value, depth int) error {
 		}
 		return nil
 
-	case reflect.Bool, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
-		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
-		reflect.Uintptr, reflect.Float32, reflect.Float64:
-		return nil
+	case reflect.Bool:
+		if value.Bool() {
+			return guard.addBytes(4)
+		}
+		return guard.addBytes(5)
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return guard.addBytes(integerJSONBytes(value.Int()))
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return guard.addBytes(unsignedJSONBytes(value.Uint()))
+	case reflect.Float32, reflect.Float64:
+		// Every finite float occupies at least one byte. The exact encoder
+		// output, including exponent formatting, is checked after marshaling.
+		return guard.addBytes(1)
 	default:
 		return &api.RequestError{Reason: "request body could not be encoded as JSON"}
 	}
+}
+
+// collectionPunctuation charges the delimiters and separators every
+// non-nil JSON array or map emits, before visiting its individual elements.
+func (guard *jsonInputGuard) collectionPunctuation(length int) error {
+	if err := guard.addBytes(2); err != nil {
+		return err
+	}
+	if length > 1 {
+		return guard.addBytes(int64(length - 1))
+	}
+	return nil
+}
+
+// integerJSONBytes measures a signed decimal number without allocating an
+// encoded request or relying on platform-specific integer widths.
+func integerJSONBytes(value int64) int64 {
+	var digits [32]byte
+	return int64(len(strconv.AppendInt(digits[:0], value, 10)))
+}
+
+// unsignedJSONBytes measures an unsigned decimal number in the same way.
+func unsignedJSONBytes(value uint64) int64 {
+	var digits [32]byte
+	return int64(len(strconv.AppendUint(digits[:0], value, 10)))
 }
 
 // fieldName charges the larger of the tag and Go identifier encodings. The
@@ -221,7 +272,7 @@ func (guard *jsonInputGuard) feeSelection(value reflect.Value, depth int) error 
 	}
 	entries := value.FieldByName("Entries")
 	if entries.IsNil() {
-		return nil
+		return guard.addBytes(2)
 	}
 	return guard.visit(entries, depth+1)
 }
@@ -241,8 +292,8 @@ func isJSONEmptyValue(value reflect.Value) bool {
 	}
 }
 
-// mapKey accounts for dynamic keys before json.Marshal allocates and sorts
-// its complete key list. Numeric keys have fixed maximum encoded lengths.
+// mapKey accounts for quoted keys and colons before json.Marshal allocates
+// and sorts its complete key list. Numeric key widths are measured exactly.
 func (guard *jsonInputGuard) mapKey(key reflect.Value) error {
 	if key.Type().Implements(textMarshalerType) {
 		return &api.RequestError{Reason: "request body contains an unsupported JSON marshaler"}
@@ -252,12 +303,16 @@ func (guard *jsonInputGuard) mapKey(key reflect.Value) error {
 	}
 	guard.nodes++
 	if key.Kind() == reflect.String {
-		return guard.stringValue(key.String())
+		if err := guard.stringValue(key.String()); err != nil {
+			return err
+		}
+		return guard.addBytes(1)
 	}
 	switch key.Kind() {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
-		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		return nil
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return guard.addBytes(3 + integerJSONBytes(key.Int()))
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return guard.addBytes(3 + unsignedJSONBytes(key.Uint()))
 	default:
 		return &api.RequestError{Reason: "request body could not be encoded as JSON"}
 	}
@@ -266,6 +321,9 @@ func (guard *jsonInputGuard) mapKey(key reflect.Value) error {
 // rawJSON accounts for an embedded raw value and checks its collection budget
 // without decoding it into a potentially large intermediate tree.
 func (guard *jsonInputGuard) rawJSON(raw []byte) error {
+	if raw == nil {
+		return guard.addBytes(4)
+	}
 	if int64(len(raw)) > guard.maxBytes-guard.dynamicBytes {
 		return &api.RequestError{Reason: "JSON request exceeds the size limit"}
 	}
@@ -302,10 +360,12 @@ func (guard *jsonInputGuard) rawJSON(raw []byte) error {
 	return nil
 }
 
-// stringValue measures the default JSON encoding of dynamic string content
-// without constructing an escaped copy. Quotes and field punctuation are
-// checked by the exact post-encoding limit.
+// stringValue measures a quoted JSON string without constructing an escaped
+// copy. Its caller charges any surrounding object punctuation separately.
 func (guard *jsonInputGuard) stringValue(value string) error {
+	if err := guard.addBytes(2); err != nil {
+		return err
+	}
 	cost, withinLimit := escapedStringBytes(value, guard.maxBytes-guard.dynamicBytes)
 	if !withinLimit {
 		return &api.RequestError{Reason: "JSON request exceeds the size limit"}

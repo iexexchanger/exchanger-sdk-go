@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 
 	"github.com/iexexchanger/exchanger-sdk-go/api"
 	"github.com/iexexchanger/exchanger-sdk-go/internal/httpclient"
@@ -45,7 +44,11 @@ func (c *Client) List(ctx context.Context, options ...api.RequestOptions) (api.R
 
 // Get reads one endpoint. Its signing secret is only available in a creation or rotation receipt.
 func (c *Client) Get(ctx context.Context, endpointID string, options ...api.RequestOptions) (api.Response[EndpointResult], error) {
-	response, err := send[EndpointResult](ctx, c, http.MethodGet, endpointPath(endpointID), nil, nil, options)
+	path, err := endpointPath(endpointID)
+	if err != nil {
+		return api.Response[EndpointResult]{}, err
+	}
+	response, err := send[EndpointResult](ctx, c, http.MethodGet, path, nil, nil, options)
 	return requireWebhookResult(response, err, validEndpoint(response.Result.Endpoint), "invalid webhook endpoint result")
 }
 
@@ -62,13 +65,21 @@ func (c *Client) Create(ctx context.Context, input CreateRequest, options ...api
 
 // Update applies the supplied fields to an existing subscription.
 func (c *Client) Update(ctx context.Context, endpointID string, input UpdateRequest, options ...api.RequestOptions) (api.Response[EndpointResult], error) {
-	response, err := send[EndpointResult](ctx, c, http.MethodPatch, endpointPath(endpointID), nil, input, options)
+	path, err := endpointPath(endpointID)
+	if err != nil {
+		return api.Response[EndpointResult]{}, err
+	}
+	response, err := send[EndpointResult](ctx, c, http.MethodPatch, path, nil, input, options)
 	return requireWebhookResult(response, err, validEndpoint(response.Result.Endpoint), "invalid webhook endpoint result")
 }
 
 // Delete revokes a subscription while keeping its historical deliveries available.
 func (c *Client) Delete(ctx context.Context, endpointID string, options ...api.RequestOptions) (api.Response[DeleteResult], error) {
-	response, err := send[DeleteResult](ctx, c, http.MethodDelete, endpointPath(endpointID), nil, nil, options)
+	path, err := endpointPath(endpointID)
+	if err != nil {
+		return api.Response[DeleteResult]{}, err
+	}
+	response, err := send[DeleteResult](ctx, c, http.MethodDelete, path, nil, nil, options)
 	valid := response.Result.Deleted && response.Result.ID != ""
 	return requireWebhookResult(response, err, valid, "invalid webhook delete result")
 }
@@ -80,7 +91,11 @@ func (c *Client) Delete(ctx context.Context, endpointID string, options ...api.R
 // before performing another deliberate rotation.
 // The receipt omits RawResult so ordinary diagnostics cannot expose the secret.
 func (c *Client) RotateSecret(ctx context.Context, endpointID string, options ...api.RequestOptions) (api.Response[EndpointResult], error) {
-	response, err := send[EndpointResult](ctx, c, http.MethodPost, endpointPath(endpointID)+"/rotate-secret", nil, nil, options)
+	path, err := endpointPath(endpointID)
+	if err != nil {
+		return api.Response[EndpointResult]{}, err
+	}
+	response, err := send[EndpointResult](ctx, c, http.MethodPost, path+"/rotate-secret", nil, nil, options)
 	return validateSecretReceipt(response, err)
 }
 
@@ -130,7 +145,11 @@ func (c *Client) ListEvents(ctx context.Context, query api.Query, options ...api
 
 // GetEvent reads one event and its associated deliveries.
 func (c *Client) GetEvent(ctx context.Context, eventID string, options ...api.RequestOptions) (api.Response[EventResult], error) {
-	response, err := send[EventResult](ctx, c, http.MethodGet, collectionPath+"/events/"+url.PathEscape(eventID), nil, nil, options)
+	escapedEvent, err := httpclient.EscapePathSegment(eventID)
+	if err != nil {
+		return api.Response[EventResult]{}, err
+	}
+	response, err := send[EventResult](ctx, c, http.MethodGet, collectionPath+"/events/"+escapedEvent, nil, nil, options)
 	return requireWebhookResult(response, err, validEvent(response.Result.Event), "invalid webhook event result")
 }
 
@@ -147,14 +166,22 @@ func (c *Client) ListDeliveries(ctx context.Context, query api.Query, options ..
 
 // GetDelivery reads one delivery with its recorded attempts.
 func (c *Client) GetDelivery(ctx context.Context, deliveryID string, options ...api.RequestOptions) (api.Response[DeliveryResult], error) {
-	response, err := send[DeliveryResult](ctx, c, http.MethodGet, deliveryPath(deliveryID), nil, nil, options)
+	path, err := deliveryPath(deliveryID)
+	if err != nil {
+		return api.Response[DeliveryResult]{}, err
+	}
+	response, err := send[DeliveryResult](ctx, c, http.MethodGet, path, nil, nil, options)
 	return requireWebhookResult(response, err, validDelivery(response.Result.Delivery), "invalid webhook delivery result")
 }
 
 // RetryDelivery schedules another attempt when the delivery is eligible. The
 // server can return an existing status or reject an archived protocol.
 func (c *Client) RetryDelivery(ctx context.Context, deliveryID string, options ...api.RequestOptions) (api.Response[DeliveryResult], error) {
-	response, err := send[DeliveryResult](ctx, c, http.MethodPost, deliveryPath(deliveryID)+"/retry", nil, nil, options)
+	path, err := deliveryPath(deliveryID)
+	if err != nil {
+		return api.Response[DeliveryResult]{}, err
+	}
+	response, err := send[DeliveryResult](ctx, c, http.MethodPost, path+"/retry", nil, nil, options)
 	return requireWebhookResult(response, err, validDelivery(response.Result.Delivery), "invalid webhook delivery result")
 }
 
@@ -191,14 +218,24 @@ func requireWebhookResult[T any](response api.Response[T], err error, valid bool
 	return response, nil
 }
 
-// endpointPath places the opaque endpoint identifier in a single path segment.
-func endpointPath(id string) string {
-	return collectionPath + "/" + url.PathEscape(id)
+// endpointPath bounds and escapes an opaque endpoint identifier in one path
+// segment, returning a request error before escaping an oversized value.
+func endpointPath(id string) (string, error) {
+	escapedID, err := httpclient.EscapePathSegment(id)
+	if err != nil {
+		return "", err
+	}
+	return collectionPath + "/" + escapedID, nil
 }
 
-// deliveryPath places the opaque delivery identifier in a single path segment.
-func deliveryPath(id string) string {
-	return collectionPath + "/deliveries/" + url.PathEscape(id)
+// deliveryPath bounds and escapes an opaque delivery identifier in one path
+// segment, returning a request error before escaping an oversized value.
+func deliveryPath(id string) (string, error) {
+	escapedID, err := httpclient.EscapePathSegment(id)
+	if err != nil {
+		return "", err
+	}
+	return collectionPath + "/deliveries/" + escapedID, nil
 }
 
 // send runs a signed request through the same endpoint-independent transport as other services.

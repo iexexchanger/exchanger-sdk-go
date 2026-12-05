@@ -61,33 +61,97 @@ func (e APIError) MarshalJSON() ([]byte, error) {
 }
 
 // ProtocolError reports an HTTP response that does not match the API contract.
-// Metadata can contain tracing identifiers and Retry-After from proxy headers.
+// Reason and Metadata remain available for explicit handling; diagnostics omit
+// them because response headers and metadata can contain customer data.
 type ProtocolError struct {
 	Reason   string
 	Metadata Metadata
 }
 
-// Error returns a short explanation without including the response body.
-func (e *ProtocolError) Error() string {
-	return fmt.Sprintf("exchanger: %s (HTTP %d)", e.Reason, e.Metadata.HTTPStatus)
+// Error returns fixed text and the numeric HTTP status without response data.
+func (e ProtocolError) Error() string {
+	return fmt.Sprintf("exchanger: invalid API response (HTTP %d)", e.Metadata.HTTPStatus)
+}
+
+// Format prevents delegated fmt verbs from reflecting over response metadata.
+func (e ProtocolError) Format(state fmt.State, verb rune) {
+	diagnostic := e.Error()
+	if verb == 'q' {
+		diagnostic = strconv.Quote(diagnostic)
+	}
+	_, _ = io.WriteString(state, diagnostic)
+}
+
+// GoString omits metadata when a caller requests Go-syntax diagnostics.
+func (e ProtocolError) GoString() string {
+	return e.Error()
+}
+
+// LogValue keeps server-supplied metadata out of structured diagnostics.
+func (e ProtocolError) LogValue() slog.Value {
+	return slog.StringValue(e.Error())
+}
+
+// MarshalJSON returns a diagnostic receipt without response metadata. The
+// original Reason and Metadata fields remain available to explicit callers.
+func (e ProtocolError) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		HTTPStatus int    `json:"http_status"`
+		Reason     string `json:"reason"`
+	}{
+		HTTPStatus: e.Metadata.HTTPStatus,
+		Reason:     "[redacted]",
+	})
 }
 
 // TransportError reports a network or response reading failure. Its underlying
-// error is available through errors.Is and errors.As. The request URL is removed
-// from net/http's error wrappers before exposure because queries can contain
-// personal or payment data.
+// cause remains available through errors.Is and errors.As, and Metadata through
+// explicit access. Diagnostics omit both because they may contain request data.
+// The request URL is also removed from net/http wrappers before exposure.
 type TransportError struct {
 	Err      error
 	Metadata Metadata
 }
 
 // Error returns a diagnostic without including the client's request or credentials.
-func (e *TransportError) Error() string {
+func (e TransportError) Error() string {
 	return "exchanger: HTTP transport failed"
 }
 
-// Unwrap exposes the underlying transport error, including context cancellation.
-func (e *TransportError) Unwrap() error {
+// Format prevents delegated fmt verbs from traversing the cause or metadata.
+func (e TransportError) Format(state fmt.State, verb rune) {
+	diagnostic := e.Error()
+	if verb == 'q' {
+		diagnostic = strconv.Quote(diagnostic)
+	}
+	_, _ = io.WriteString(state, diagnostic)
+}
+
+// GoString omits the underlying cause and metadata in Go-syntax diagnostics.
+func (e TransportError) GoString() string {
+	return e.Error()
+}
+
+// LogValue provides a fixed structured diagnostic without the wrapped cause.
+func (e TransportError) LogValue() slog.Value {
+	return slog.StringValue(e.Error())
+}
+
+// MarshalJSON returns a diagnostic receipt without serializing the wrapped
+// cause or response metadata. Unwrap still exposes the retained cause.
+func (e TransportError) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		HTTPStatus int    `json:"http_status"`
+		Cause      string `json:"cause"`
+	}{
+		HTTPStatus: e.Metadata.HTTPStatus,
+		Cause:      "[redacted]",
+	})
+}
+
+// Unwrap exposes the underlying transport error, including context cancellation,
+// for both pointer and value errors.
+func (e TransportError) Unwrap() error {
 	return e.Err
 }
 

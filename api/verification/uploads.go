@@ -3,7 +3,6 @@ package verification
 import (
 	"context"
 	"net/http"
-	"net/url"
 
 	"github.com/iexexchanger/exchanger-sdk-go/api"
 	"github.com/iexexchanger/exchanger-sdk-go/internal/httpclient"
@@ -61,16 +60,24 @@ func (c *Client) CreateUploadIntent(ctx context.Context, input UploadIntentReque
 
 // UploadIntent reads an owned upload by its public UUID.
 func (c *Client) UploadIntent(ctx context.Context, intent string, options ...api.RequestOptions) (api.Response[UploadIntentResult], error) {
-	response, err := read[UploadIntentResult](ctx, c, "/private/files/upload-intents/"+url.PathEscape(intent), nil, options)
+	escapedIntent, err := httpclient.EscapePathSegment(intent)
+	if err != nil {
+		return api.Response[UploadIntentResult]{}, err
+	}
+	response, err := read[UploadIntentResult](ctx, c, "/private/files/upload-intents/"+escapedIntent, nil, options)
 	return validateUploadIntentResult(response, err)
 }
 
 // CommitUploadIntent uploads one file into an existing pending intent. The
 // transport signs the file bytes and sends them as the file multipart part.
 func (c *Client) CommitUploadIntent(ctx context.Context, intent string, file api.Upload, options ...api.RequestOptions) (api.Response[UploadIntentResult], error) {
+	escapedIntent, err := httpclient.EscapePathSegment(intent)
+	if err != nil {
+		return api.Response[UploadIntentResult]{}, err
+	}
 	response, err := httpclient.Do[UploadIntentResult](ctx, c.executor, httpclient.Request{
 		Method:  http.MethodPost,
-		Path:    "/private/files/upload-intents/" + url.PathEscape(intent) + "/commit",
+		Path:    "/private/files/upload-intents/" + escapedIntent + "/commit",
 		Signed:  true,
 		File:    &file,
 		Options: api.ResolveOptions(options...),

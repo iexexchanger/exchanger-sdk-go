@@ -31,8 +31,12 @@ type ReceiptResult struct {
 // Receipts lists order receipts. Send the previous NextAfterID as query
 // after_id to continue, while retaining the same limit if one was supplied.
 func (c *OrdersClient) Receipts(ctx context.Context, order string, query api.Query, options ...api.RequestOptions) (api.Response[ReceiptPage], error) {
+	path, err := orderPath(ordersPath, order)
+	if err != nil {
+		return api.Response[ReceiptPage]{}, err
+	}
 	response, err := httpclient.Do[ReceiptPage](ctx, c.executor, httpclient.Request{
-		Method: http.MethodGet, Path: orderPath(ordersPath, order) + "/receipts",
+		Method: http.MethodGet, Path: path + "/receipts",
 		Signed: true, Query: query, Options: api.ResolveOptions(options...),
 	})
 	if err != nil {
@@ -61,10 +65,14 @@ func (c *OrdersClient) Receipts(ctx context.Context, order string, query api.Que
 // and upload input before sending it so the same operation can be replayed.
 // A success response without a positive receipt ID is a protocol error.
 func (c *OrdersClient) AttachReceipt(ctx context.Context, order string, file api.Upload, key string, options ...api.RequestOptions) (api.Response[ReceiptResult], error) {
+	path, err := orderPath(ordersPath, order)
+	if err != nil {
+		return api.Response[ReceiptResult]{}, err
+	}
 	resolved := api.ResolveOptions(options...)
 	resolved.IdempotencyKey = key
 	response, err := httpclient.Do[ReceiptResult](ctx, c.executor, httpclient.Request{
-		Method: http.MethodPost, Path: orderPath(ordersPath, order) + "/receipts",
+		Method: http.MethodPost, Path: path + "/receipts",
 		Signed: true, File: &file, Options: resolved,
 	})
 	if err != nil {

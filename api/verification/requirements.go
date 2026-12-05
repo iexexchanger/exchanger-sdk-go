@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"net/url"
 
 	"github.com/iexexchanger/exchanger-sdk-go/api"
+	"github.com/iexexchanger/exchanger-sdk-go/internal/httpclient"
 )
 
 // Status describes the current decision and any identifier usable in later requests.
@@ -117,12 +117,20 @@ func (c *Client) Requirements(ctx context.Context, query api.Query, options ...a
 
 // OrderRequirements reads identity and card requirements for an owned order identifier.
 func (c *Client) OrderRequirements(ctx context.Context, order string, options ...api.RequestOptions) (api.Response[RequirementsResult], error) {
-	response, err := read[RequirementsResult](ctx, c, "/private/exchange/orders/"+url.PathEscape(order)+"/verifications", nil, options)
+	escapedOrder, err := httpclient.EscapePathSegment(order)
+	if err != nil {
+		return api.Response[RequirementsResult]{}, err
+	}
+	response, err := read[RequirementsResult](ctx, c, "/private/exchange/orders/"+escapedOrder+"/verifications", nil, options)
 	return validateRequirementsResult(response, err)
 }
 
 // SubmitOrder submits checks using the order's current verification settings.
 func (c *Client) SubmitOrder(ctx context.Context, order string, input OrderRequest, options ...api.RequestOptions) (api.Response[OrderSubmitResult], error) {
-	response, err := submit[OrderSubmitResult](ctx, c, "/private/exchange/orders/"+url.PathEscape(order)+"/verifications/submit", input, options)
+	escapedOrder, err := httpclient.EscapePathSegment(order)
+	if err != nil {
+		return api.Response[OrderSubmitResult]{}, err
+	}
+	response, err := submit[OrderSubmitResult](ctx, c, "/private/exchange/orders/"+escapedOrder+"/verifications/submit", input, options)
 	return validateOrderSubmitResult(response, err)
 }

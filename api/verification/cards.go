@@ -2,9 +2,9 @@ package verification
 
 import (
 	"context"
-	"net/url"
 
 	"github.com/iexexchanger/exchanger-sdk-go/api"
+	"github.com/iexexchanger/exchanger-sdk-go/internal/httpclient"
 )
 
 // CardRequest submits a card number and a committed upload intent for moderation.
@@ -62,12 +62,20 @@ func (c *Client) CreateCard(ctx context.Context, input CardRequest, options ...a
 
 // Card reads an owned card verification by its public identifier.
 func (c *Client) Card(ctx context.Context, id string, options ...api.RequestOptions) (api.Response[CardResult], error) {
-	response, err := read[CardResult](ctx, c, "/private/verifications/cards/"+url.PathEscape(id), nil, options)
+	escapedID, err := httpclient.EscapePathSegment(id)
+	if err != nil {
+		return api.Response[CardResult]{}, err
+	}
+	response, err := read[CardResult](ctx, c, "/private/verifications/cards/"+escapedID, nil, options)
 	return validateCardResult(response, err)
 }
 
 // CardActions reports which actions are available for a submitted card check.
 func (c *Client) CardActions(ctx context.Context, id string, options ...api.RequestOptions) (api.Response[ActionsResult], error) {
-	response, err := read[ActionsResult](ctx, c, "/private/verifications/cards/"+url.PathEscape(id)+"/actions", nil, options)
+	escapedID, err := httpclient.EscapePathSegment(id)
+	if err != nil {
+		return api.Response[ActionsResult]{}, err
+	}
+	response, err := read[ActionsResult](ctx, c, "/private/verifications/cards/"+escapedID+"/actions", nil, options)
 	return validateActionsResult(response, err)
 }
