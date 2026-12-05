@@ -1,12 +1,17 @@
 package exchanger_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"log/slog"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -238,9 +243,63 @@ func TestInvalidConfig(t *testing.T) {
 		{Origin: "https://example.test", BearerToken: "a\r\nb", HMACSecret: "synthetic"},
 		{Origin: "https://example.test", Locale: "en\r\n"},
 		{Origin: "https://example.test", Timeout: -time.Second},
+		{Origin: "https://example.test", MaxResponseBytes: -1},
+		{Origin: "https://example.test", MaxResponseBytes: math.MaxInt64},
 	} {
 		if _, err := exchanger.New(config); err == nil {
 			t.Error("accepted invalid client configuration")
+		}
+	}
+}
+
+// TestConfigDiagnosticsRedactCredentials verifies common diagnostic formats
+// cannot turn a Config value into a reusable credential source.
+func TestConfigDiagnosticsRedactCredentials(t *testing.T) {
+	const token = "synthetic-config-token-never-log"
+	const secret = "synthetic-config-secret-never-log"
+	config := exchanger.Config{
+		Origin: "https://example.test", BearerToken: token, HMACSecret: secret,
+		Locale: "en", MaxResponseBytes: 2 << 20,
+	}
+	var slogOutput bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&slogOutput, nil))
+	logger.Info("configured client", "config", config)
+
+	jsonValue, err := json.Marshal(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jsonPointer, err := json.Marshal(&config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, output := range map[string]string{
+		"fmt v":          fmt.Sprintf("%v", config),
+		"fmt plus v":     fmt.Sprintf("%+v", config),
+		"fmt sharp v":    fmt.Sprintf("%#v", config),
+		"fmt pointer":    fmt.Sprintf("%+v", &config),
+		"fmt pointer Go": fmt.Sprintf("%#v", &config),
+		"slog JSON":      slogOutput.String(),
+		"JSON value":     string(jsonValue),
+		"JSON pointer":   string(jsonPointer),
+	} {
+		if strings.Contains(output, token) || strings.Contains(output, secret) ||
+			!strings.Contains(output, "[redacted]") {
+			t.Errorf("%s exposed a credential or omitted redaction: %s", name, output)
+		}
+	}
+
+	// An invalid, unconstructed Config can still be logged during validation.
+	// Public fields must not repeat an accidentally embedded credential.
+	config.Origin = "https://" + token + ".example.test"
+	config.Locale = secret
+	contaminatedJSON, err := json.Marshal(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, output := range []string{config.String(), string(contaminatedJSON)} {
+		if strings.Contains(output, token) || strings.Contains(output, secret) {
+			t.Errorf("configuration diagnostic repeated an embedded credential: %s", output)
 		}
 	}
 }

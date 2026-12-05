@@ -56,15 +56,18 @@ type CardResult struct {
 
 // CreateCard submits the card verification after the relevant files have been committed.
 func (c *Client) CreateCard(ctx context.Context, input CardRequest, options ...api.RequestOptions) (api.Response[CardResult], error) {
-	return submit[CardResult](ctx, c, "/private/verifications/cards", input, options)
+	response, err := submit[CardResult](ctx, c, "/private/verifications/cards", input, options)
+	return validateCardResult(response, err)
 }
 
 // Card reads an owned card verification by its public identifier.
 func (c *Client) Card(ctx context.Context, id string, options ...api.RequestOptions) (api.Response[CardResult], error) {
-	return read[CardResult](ctx, c, "/private/verifications/cards/"+url.PathEscape(id), nil, options)
+	response, err := read[CardResult](ctx, c, "/private/verifications/cards/"+url.PathEscape(id), nil, options)
+	return validateCardResult(response, err)
 }
 
 // CardActions reports which actions are available for a submitted card check.
 func (c *Client) CardActions(ctx context.Context, id string, options ...api.RequestOptions) (api.Response[ActionsResult], error) {
-	return read[ActionsResult](ctx, c, "/private/verifications/cards/"+url.PathEscape(id)+"/actions", nil, options)
+	response, err := read[ActionsResult](ctx, c, "/private/verifications/cards/"+url.PathEscape(id)+"/actions", nil, options)
+	return validateActionsResult(response, err)
 }

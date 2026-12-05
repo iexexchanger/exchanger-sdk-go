@@ -135,20 +135,24 @@ type ActionsResult struct {
 
 // IdentityRequirements reads the active manual form or provider handoff for the current client.
 func (c *Client) IdentityRequirements(ctx context.Context, options ...api.RequestOptions) (api.Response[IdentityRequirementsResult], error) {
-	return read[IdentityRequirementsResult](ctx, c, "/private/verifications/identity", nil, options)
+	response, err := read[IdentityRequirementsResult](ctx, c, "/private/verifications/identity", nil, options)
+	return validateIdentityRequirementsResult(response, err)
 }
 
 // CreateIdentity submits the client's identity verification for review.
 func (c *Client) CreateIdentity(ctx context.Context, input IdentityRequest, options ...api.RequestOptions) (api.Response[IdentityResult], error) {
-	return submit[IdentityResult](ctx, c, "/private/verifications/identity", input, options)
+	response, err := submit[IdentityResult](ctx, c, "/private/verifications/identity", input, options)
+	return validateIdentityResult(response, err)
 }
 
 // Identity reads an owned identity verification by UUID or supported legacy ID.
 func (c *Client) Identity(ctx context.Context, id string, options ...api.RequestOptions) (api.Response[IdentityResult], error) {
-	return read[IdentityResult](ctx, c, "/private/verifications/identity/"+url.PathEscape(id), nil, options)
+	response, err := read[IdentityResult](ctx, c, "/private/verifications/identity/"+url.PathEscape(id), nil, options)
+	return validateIdentityResult(response, err)
 }
 
 // IdentityActions reads the current options for continuing an identity verification.
 func (c *Client) IdentityActions(ctx context.Context, id string, options ...api.RequestOptions) (api.Response[ActionsResult], error) {
-	return read[ActionsResult](ctx, c, "/private/verifications/identity/"+url.PathEscape(id)+"/actions", nil, options)
+	response, err := read[ActionsResult](ctx, c, "/private/verifications/identity/"+url.PathEscape(id)+"/actions", nil, options)
+	return validateActionsResult(response, err)
 }

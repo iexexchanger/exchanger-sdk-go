@@ -111,15 +111,18 @@ func decodeFieldsOrEmptyArray(data []byte, target any) error {
 // Requirements reads the checks required by a route or an owned order.
 // Use route_id or the paired payment system IDs for a route, or order for an order.
 func (c *Client) Requirements(ctx context.Context, query api.Query, options ...api.RequestOptions) (api.Response[RequirementsResult], error) {
-	return read[RequirementsResult](ctx, c, "/private/verifications/requirements", query, options)
+	response, err := read[RequirementsResult](ctx, c, "/private/verifications/requirements", query, options)
+	return validateRequirementsResult(response, err)
 }
 
 // OrderRequirements reads identity and card requirements for an owned order identifier.
 func (c *Client) OrderRequirements(ctx context.Context, order string, options ...api.RequestOptions) (api.Response[RequirementsResult], error) {
-	return read[RequirementsResult](ctx, c, "/private/exchange/orders/"+url.PathEscape(order)+"/verifications", nil, options)
+	response, err := read[RequirementsResult](ctx, c, "/private/exchange/orders/"+url.PathEscape(order)+"/verifications", nil, options)
+	return validateRequirementsResult(response, err)
 }
 
 // SubmitOrder submits checks using the order's current verification settings.
 func (c *Client) SubmitOrder(ctx context.Context, order string, input OrderRequest, options ...api.RequestOptions) (api.Response[OrderSubmitResult], error) {
-	return submit[OrderSubmitResult](ctx, c, "/private/exchange/orders/"+url.PathEscape(order)+"/verifications/submit", input, options)
+	response, err := submit[OrderSubmitResult](ctx, c, "/private/exchange/orders/"+url.PathEscape(order)+"/verifications/submit", input, options)
+	return validateOrderSubmitResult(response, err)
 }

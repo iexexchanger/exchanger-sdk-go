@@ -2,6 +2,7 @@ package exchange
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 
 	"github.com/iexexchanger/exchanger-sdk-go/api"
@@ -30,19 +31,49 @@ type ReceiptResult struct {
 // Receipts lists order receipts. Send the previous NextAfterID as query
 // after_id to continue, while retaining the same limit if one was supplied.
 func (c *OrdersClient) Receipts(ctx context.Context, order string, query api.Query, options ...api.RequestOptions) (api.Response[ReceiptPage], error) {
-	return httpclient.Do[ReceiptPage](ctx, c.executor, httpclient.Request{
+	response, err := httpclient.Do[ReceiptPage](ctx, c.executor, httpclient.Request{
 		Method: http.MethodGet, Path: orderPath(ordersPath, order) + "/receipts",
 		Signed: true, Query: query, Options: api.ResolveOptions(options...),
 	})
+	if err != nil {
+		return response, err
+	}
+
+	// A missing cursor would look like a completed page to the caller, while
+	// null explicitly means there are no more receipts.
+	var fields map[string]json.RawMessage
+	decodeError := json.Unmarshal(response.RawResult, &fields)
+	_, cursorPresent := fields["next_after_id"]
+	valid := decodeError == nil && response.Result.Receipts != nil && cursorPresent &&
+		(response.Result.NextAfterID == nil || *response.Result.NextAfterID > 0)
+	for _, receipt := range response.Result.Receipts {
+		valid = valid && receipt.ID > 0
+	}
+	if !valid {
+		return api.Response[ReceiptPage]{}, &api.ProtocolError{
+			Reason: "invalid receipts result", Metadata: response.Metadata,
+		}
+	}
+	return response, nil
 }
 
 // AttachReceipt associates one payment receipt with an order. Persist the key
 // and upload input before sending it so the same operation can be replayed.
+// A success response without a positive receipt ID is a protocol error.
 func (c *OrdersClient) AttachReceipt(ctx context.Context, order string, file api.Upload, key string, options ...api.RequestOptions) (api.Response[ReceiptResult], error) {
 	resolved := api.ResolveOptions(options...)
 	resolved.IdempotencyKey = key
-	return httpclient.Do[ReceiptResult](ctx, c.executor, httpclient.Request{
+	response, err := httpclient.Do[ReceiptResult](ctx, c.executor, httpclient.Request{
 		Method: http.MethodPost, Path: orderPath(ordersPath, order) + "/receipts",
 		Signed: true, File: &file, Options: resolved,
 	})
+	if err != nil {
+		return response, err
+	}
+	if response.Result.Receipt.ID <= 0 {
+		return api.Response[ReceiptResult]{}, &api.ProtocolError{
+			Reason: "invalid receipt result", Metadata: response.Metadata,
+		}
+	}
+	return response, nil
 }

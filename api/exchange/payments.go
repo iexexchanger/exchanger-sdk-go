@@ -1,7 +1,9 @@
 package exchange
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 
 	"github.com/iexexchanger/exchanger-sdk-go/api"
@@ -130,24 +132,84 @@ type PaymentTimelineItem struct {
 
 // PaymentStatus reads the independently recorded payment status and provider confirmation.
 func (c *OrdersClient) PaymentStatus(ctx context.Context, order string, options ...api.RequestOptions) (api.Response[OrderPaymentStatus], error) {
-	return httpclient.Do[OrderPaymentStatus](ctx, c.executor, httpclient.Request{
+	response, err := httpclient.Do[OrderPaymentStatus](ctx, c.executor, httpclient.Request{
 		Method: http.MethodGet, Path: orderPath(ordersPath, order) + "/payment-status", Signed: true, Options: api.ResolveOptions(options...),
 	})
+	return validatePaymentStatus(response, err)
 }
 
 // PaymentInstructions reads the latest status and available checkout or transfer details.
 func (c *OrdersClient) PaymentInstructions(ctx context.Context, order string, options ...api.RequestOptions) (api.Response[PaymentInstructionsResult], error) {
-	return httpclient.Do[PaymentInstructionsResult](ctx, c.executor, httpclient.Request{
+	response, err := httpclient.Do[PaymentInstructionsResult](ctx, c.executor, httpclient.Request{
 		Method: http.MethodGet, Path: orderPath(ordersPath, order) + "/payment-instructions",
 		Signed: true, Options: api.ResolveOptions(options...),
 	})
+	return validatePaymentInstructions(response, err)
 }
 
 // PreparePayment starts payment preparation with an empty POST body. Read the
 // resulting payment details with PaymentInstructions when the API marks them ready.
 func (c *OrdersClient) PreparePayment(ctx context.Context, order string, options ...api.RequestOptions) (api.Response[PaymentInstructionsResult], error) {
-	return httpclient.Do[PaymentInstructionsResult](ctx, c.executor, httpclient.Request{
+	response, err := httpclient.Do[PaymentInstructionsResult](ctx, c.executor, httpclient.Request{
 		Method: http.MethodPost, Path: orderPath(ordersPath, order) + "/payment-instructions",
 		Signed: true, Options: api.ResolveOptions(options...),
 	})
+	return validatePaymentInstructions(response, err)
+}
+
+// validatePaymentStatus rejects a successful response that cannot be tied to
+// an order or omits the payment state. Pointer fields distinguish missing and
+// null JSON booleans from legitimate false values without constraining future
+// provider status codes or an empty transition timeline.
+func validatePaymentStatus(response api.Response[OrderPaymentStatus], err error) (api.Response[OrderPaymentStatus], error) {
+	if err != nil {
+		return response, err
+	}
+
+	var required struct {
+		Payment *struct {
+			Checking            *bool           `json:"checking"`
+			ProviderConfirmed   *bool           `json:"provider_confirmed"`
+			ProviderConfirmedAt json.RawMessage `json:"provider_confirmed_at"`
+			CurrentStatus       json.RawMessage `json:"current_status"`
+			Timeline            json.RawMessage `json:"timeline"`
+			TimelineTruncated   *bool           `json:"timeline_truncated"`
+		} `json:"payment"`
+	}
+	decodeError := json.Unmarshal(response.RawResult, &required)
+	if response.Result.Order.PublicID == "" || decodeError != nil || required.Payment == nil ||
+		required.Payment.Checking == nil || required.Payment.ProviderConfirmed == nil ||
+		required.Payment.ProviderConfirmedAt == nil || required.Payment.CurrentStatus == nil ||
+		required.Payment.Timeline == nil || bytes.Equal(bytes.TrimSpace(required.Payment.Timeline), []byte("null")) ||
+		required.Payment.TimelineTruncated == nil {
+		return api.Response[OrderPaymentStatus]{}, &api.ProtocolError{
+			Reason: "invalid payment status result", Metadata: response.Metadata,
+		}
+	}
+	return response, nil
+}
+
+// validatePaymentInstructions requires the order reference, state, mode and
+// exact amount that drive a caller's next payment action. An empty historical
+// tracking ID is valid when the field is present. Details may be null while
+// the server prepares payment, and unknown nonempty statuses remain visible.
+func validatePaymentInstructions(response api.Response[PaymentInstructionsResult], err error) (api.Response[PaymentInstructionsResult], error) {
+	if err != nil {
+		return response, err
+	}
+
+	var required struct {
+		PaymentInstructions *struct {
+			TrackingID *string `json:"tracking_id"`
+		} `json:"payment_instructions"`
+	}
+	decodeError := json.Unmarshal(response.RawResult, &required)
+	instructions := response.Result.PaymentInstructions
+	if decodeError != nil || required.PaymentInstructions == nil || required.PaymentInstructions.TrackingID == nil ||
+		instructions.Status == "" || instructions.Mode == "" || instructions.Amount == "" {
+		return api.Response[PaymentInstructionsResult]{}, &api.ProtocolError{
+			Reason: "invalid payment instructions result", Metadata: response.Metadata,
+		}
+	}
+	return response, nil
 }

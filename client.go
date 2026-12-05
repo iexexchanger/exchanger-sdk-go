@@ -2,6 +2,7 @@ package exchanger
 
 import (
 	"errors"
+	"math"
 
 	"github.com/iexexchanger/exchanger-sdk-go/api/account"
 	"github.com/iexexchanger/exchanger-sdk-go/api/exchange"
@@ -25,7 +26,8 @@ type Client struct {
 }
 
 // New validates config and constructs a client. A malformed origin, partial
-// credentials, invalid header value or negative timeout returns an error.
+// credentials, invalid header value, negative timeout, or invalid response
+// limit returns an error.
 func New(config Config) (*Client, error) {
 	origin, err := parseOrigin(config.Origin, config.AllowInsecureLoopback)
 	if err != nil {
@@ -41,6 +43,9 @@ func New(config Config) (*Client, error) {
 	if config.Timeout < 0 {
 		return nil, errors.New("exchanger: timeout must be non-negative")
 	}
+	if config.MaxResponseBytes < 0 || config.MaxResponseBytes == math.MaxInt64 {
+		return nil, errors.New("exchanger: maximum response size must be non-negative and below the int64 limit")
+	}
 
 	timeout := config.Timeout
 	if timeout == 0 {
@@ -50,6 +55,7 @@ func New(config Config) (*Client, error) {
 	executor := httpclient.New(httpclient.Config{
 		Origin: origin, Token: config.BearerToken, Secret: config.HMACSecret,
 		Locale: config.Locale, Timeout: timeout, Transport: config.Transport,
+		MaxResponseBytes: config.MaxResponseBytes,
 	})
 
 	return &Client{

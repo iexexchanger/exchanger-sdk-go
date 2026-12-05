@@ -185,44 +185,72 @@ type ConfirmRequest struct {
 
 // PublicStatuses reads the status dictionary without sending credentials.
 func (c *OrdersClient) PublicStatuses(ctx context.Context, options ...api.RequestOptions) (api.Response[OrderStatuses], error) {
-	return httpclient.Do[OrderStatuses](ctx, c.executor, httpclient.Request{
+	response, err := httpclient.Do[OrderStatuses](ctx, c.executor, httpclient.Request{
 		Method: http.MethodGet, Path: "/public/orders/statuses", Options: api.ResolveOptions(options...),
 	})
+	return validateOrderStatuses(response, err)
 }
 
 // Statuses reads the status dictionary through the signed account endpoint.
 func (c *OrdersClient) Statuses(ctx context.Context, options ...api.RequestOptions) (api.Response[OrderStatuses], error) {
-	return httpclient.Do[OrderStatuses](ctx, c.executor, httpclient.Request{
+	response, err := httpclient.Do[OrderStatuses](ctx, c.executor, httpclient.Request{
 		Method: http.MethodGet, Path: ownedOrdersPath + "/statuses", Signed: true, Options: api.ResolveOptions(options...),
 	})
+	return validateOrderStatuses(response, err)
 }
 
 // List retrieves the account's orders with the selected filter, sort and pagination fields.
 func (c *OrdersClient) List(ctx context.Context, query api.Query, options ...api.RequestOptions) (api.Response[[]Order], error) {
-	return httpclient.Do[[]Order](ctx, c.executor, httpclient.Request{
+	response, err := httpclient.Do[[]Order](ctx, c.executor, httpclient.Request{
 		Method: http.MethodGet, Path: ownedOrdersPath, Signed: true, Query: query, Options: api.ResolveOptions(options...),
 	})
+	if err != nil {
+		return response, err
+	}
+	for _, order := range response.Result {
+		if !validOrderIdentity(order) {
+			return api.Response[[]Order]{}, invalidOrderResult(response.Metadata)
+		}
+	}
+	return response, nil
 }
 
 // Owned reads one order through the account order endpoint.
 func (c *OrdersClient) Owned(ctx context.Context, order string, options ...api.RequestOptions) (api.Response[Order], error) {
-	return httpclient.Do[Order](ctx, c.executor, httpclient.Request{
+	response, err := httpclient.Do[Order](ctx, c.executor, httpclient.Request{
 		Method: http.MethodGet, Path: orderPath(ownedOrdersPath, order), Signed: true, Options: api.ResolveOptions(options...),
 	})
+	return validateOrderRead(response, err)
 }
 
 // Get reads an order by database ID, public ID or tracking ID.
 func (c *OrdersClient) Get(ctx context.Context, order string, options ...api.RequestOptions) (api.Response[Order], error) {
-	return httpclient.Do[Order](ctx, c.executor, httpclient.Request{
+	response, err := httpclient.Do[Order](ctx, c.executor, httpclient.Request{
 		Method: http.MethodGet, Path: orderPath(ordersPath, order), Signed: true, Options: api.ResolveOptions(options...),
 	})
+	return validateOrderRead(response, err)
 }
 
 // Preflight validates the supplied order fields and snapshot without creating the order.
 func (c *OrdersClient) Preflight(ctx context.Context, input OrderRequest, options ...api.RequestOptions) (api.Response[PreflightResult], error) {
-	return httpclient.Do[PreflightResult](ctx, c.executor, httpclient.Request{
+	response, err := httpclient.Do[PreflightResult](ctx, c.executor, httpclient.Request{
 		Method: http.MethodPost, Path: ordersPath + "/preflight", Signed: true, Body: input, Options: api.ResolveOptions(options...),
 	})
+	if err != nil {
+		return response, err
+	}
+	preflight := response.Result.Preflight
+	quote := preflight.Quote
+	if preflight.Checks.Local == "" || preflight.Checks.External == "" ||
+		quote.Route.ID <= 0 || quote.Amounts.Give == "" || quote.Amounts.Receive == "" || quote.Rate.Value == "" ||
+		preflight.OperationContract.Version == "" || preflight.OperationContract.Route.ID != quote.Route.ID ||
+		!validRouteSnapshot(preflight.Snapshot, quote.Route.ID) ||
+		!validRouteSnapshot(preflight.OperationContract.Snapshot, quote.Route.ID) {
+		return api.Response[PreflightResult]{}, &api.ProtocolError{
+			Reason: "invalid preflight result", Metadata: response.Metadata,
+		}
+	}
+	return response, nil
 }
 
 // Create creates an order with the caller's operation key. Use OrderRequest.JSON
@@ -245,51 +273,141 @@ func (c *OrdersClient) CreateRaw(ctx context.Context, body json.RawMessage, key 
 func (c *OrdersClient) create(ctx context.Context, body any, key string, options []api.RequestOptions) (api.Response[OrderResult], error) {
 	resolved := api.ResolveOptions(options...)
 	resolved.IdempotencyKey = key
-	return httpclient.Do[OrderResult](ctx, c.executor, httpclient.Request{
+	response, err := httpclient.Do[OrderResult](ctx, c.executor, httpclient.Request{
 		Method: http.MethodPost, Path: ordersPath, Signed: true, Body: body, Options: resolved,
 	})
+	return validateOrderResult(response, err)
 }
 
 // Status reads the current status and complete order.
 func (c *OrdersClient) Status(ctx context.Context, order string, options ...api.RequestOptions) (api.Response[OrderStatus], error) {
-	return httpclient.Do[OrderStatus](ctx, c.executor, httpclient.Request{
+	response, err := httpclient.Do[OrderStatus](ctx, c.executor, httpclient.Request{
 		Method: http.MethodGet, Path: orderPath(ordersPath, order) + "/status", Signed: true, Options: api.ResolveOptions(options...),
 	})
+	if err != nil {
+		return response, err
+	}
+	if !validOrderIdentity(response.Result.Order) || response.Result.Status.Key == "" {
+		return api.Response[OrderStatus]{}, invalidOrderResult(response.Metadata)
+	}
+	return response, nil
 }
 
 // StatusSummary retrieves identifiers and status for a polling loop.
 func (c *OrdersClient) StatusSummary(ctx context.Context, order string, options ...api.RequestOptions) (api.Response[OrderStatusSummary], error) {
-	return httpclient.Do[OrderStatusSummary](ctx, c.executor, httpclient.Request{
+	response, err := httpclient.Do[OrderStatusSummary](ctx, c.executor, httpclient.Request{
 		Method: http.MethodGet, Path: orderPath(ordersPath, order) + "/status-summary", Signed: true, Options: api.ResolveOptions(options...),
 	})
+	if err != nil {
+		return response, err
+	}
+	if response.Result.Order.PublicID == "" || response.Result.Status.Key == "" {
+		return api.Response[OrderStatusSummary]{}, invalidOrderResult(response.Metadata)
+	}
+	return response, nil
 }
 
 // Actions reads the state transitions and verification requirements for an order.
 func (c *OrdersClient) Actions(ctx context.Context, order string, options ...api.RequestOptions) (api.Response[OrderActionsResult], error) {
-	return httpclient.Do[OrderActionsResult](ctx, c.executor, httpclient.Request{
+	response, err := httpclient.Do[OrderActionsResult](ctx, c.executor, httpclient.Request{
 		Method: http.MethodGet, Path: orderPath(ordersPath, order) + "/actions", Signed: true, Options: api.ResolveOptions(options...),
 	})
+	if err != nil {
+		return response, err
+	}
+	actions := response.Result.Actions
+	var status struct {
+		Key string `json:"key"`
+	}
+	statusError := json.Unmarshal(actions.Status, &status)
+	if statusError != nil || status.Key == "" || actions.AllowedActions == nil || actions.Transitions == nil {
+		return api.Response[OrderActionsResult]{}, &api.ProtocolError{
+			Reason: "invalid order actions result", Metadata: response.Metadata,
+		}
+	}
+	return response, nil
+}
+
+// validateOrderStatuses preserves an empty dictionary while rejecting a
+// missing array or entries without the database ID and stable status key.
+// Localized names can legitimately be empty on an installation.
+func validateOrderStatuses(response api.Response[OrderStatuses], err error) (api.Response[OrderStatuses], error) {
+	if err != nil {
+		return response, err
+	}
+	if response.Result.Statuses == nil {
+		return api.Response[OrderStatuses]{}, &api.ProtocolError{
+			Reason: "invalid order statuses result", Metadata: response.Metadata,
+		}
+	}
+	for _, status := range response.Result.Statuses {
+		if status.ID <= 0 || status.Key == "" {
+			return api.Response[OrderStatuses]{}, &api.ProtocolError{
+				Reason: "invalid order statuses result", Metadata: response.Metadata,
+			}
+		}
+	}
+	return response, nil
 }
 
 // Confirm reports the owner's payment declaration for an order. Use
 // PaymentStatus to check whether the provider has confirmed payment.
 func (c *OrdersClient) Confirm(ctx context.Context, order string, input ConfirmRequest, options ...api.RequestOptions) (api.Response[OrderResult], error) {
-	return httpclient.Do[OrderResult](ctx, c.executor, httpclient.Request{
+	response, err := httpclient.Do[OrderResult](ctx, c.executor, httpclient.Request{
 		Method: http.MethodPost, Path: orderPath(ordersPath, order) + "/confirm",
 		Signed: true, Body: input, Options: api.ResolveOptions(options...),
 	})
+	return validateOrderResult(response, err)
 }
 
 // Cancel requests an order cancellation through the action endpoint.
 func (c *OrdersClient) Cancel(ctx context.Context, order string, options ...api.RequestOptions) (api.Response[OrderResult], error) {
-	return httpclient.Do[OrderResult](ctx, c.executor, httpclient.Request{
+	response, err := httpclient.Do[OrderResult](ctx, c.executor, httpclient.Request{
 		Method: http.MethodPost, Path: orderPath(ordersPath, order) + "/cancel", Signed: true, Options: api.ResolveOptions(options...),
 	})
+	return validateOrderResult(response, err)
 }
 
 // CancelByDelete requests an order cancellation through the DELETE alias.
 func (c *OrdersClient) CancelByDelete(ctx context.Context, order string, options ...api.RequestOptions) (api.Response[OrderResult], error) {
-	return httpclient.Do[OrderResult](ctx, c.executor, httpclient.Request{
+	response, err := httpclient.Do[OrderResult](ctx, c.executor, httpclient.Request{
 		Method: http.MethodDelete, Path: orderPath(ordersPath, order), Signed: true, Options: api.ResolveOptions(options...),
 	})
+	return validateOrderResult(response, err)
+}
+
+// validateOrderResult prevents a malformed success envelope from masquerading
+// as a completed order mutation. The identifier remains usable for recovery.
+func validateOrderResult(response api.Response[OrderResult], err error) (api.Response[OrderResult], error) {
+	if err != nil {
+		return response, err
+	}
+	if !validOrderIdentity(response.Result.Order) {
+		return api.Response[OrderResult]{}, invalidOrderResult(response.Metadata)
+	}
+	return response, nil
+}
+
+// validateOrderRead rejects a successful response without a stable order
+// identity, which would make later polling or recovery ambiguous.
+func validateOrderRead(response api.Response[Order], err error) (api.Response[Order], error) {
+	if err != nil {
+		return response, err
+	}
+	if !validOrderIdentity(response.Result) {
+		return api.Response[Order]{}, invalidOrderResult(response.Metadata)
+	}
+	return response, nil
+}
+
+// validOrderIdentity checks the database and public identifiers guaranteed by
+// the order resource. Historical orders receive a public ID fallback.
+func validOrderIdentity(order Order) bool {
+	return order.ID > 0 && order.PublicID != ""
+}
+
+// invalidOrderResult retains response metadata when an order result cannot be
+// safely used for polling or write recovery.
+func invalidOrderResult(metadata api.Metadata) error {
+	return &api.ProtocolError{Reason: "invalid order result", Metadata: metadata}
 }

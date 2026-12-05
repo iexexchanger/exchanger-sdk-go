@@ -1,6 +1,21 @@
 # Changelog
 
-## Unreleased
+## v0.1.0 — 2026-12-05
+
+- Added nine executable examples covering health checks, catalogs, quotes, orders, partner balances, preflight, and bounded webhook verification.
+- Redacted client credentials from common formatting, structured logging, and JSON serialization of `Config`.
+- Made the response body limit configurable with a 128 MiB default so valid large catalogs are accepted while each read remains bounded.
+- Rejected null success results and incomplete order or payout write receipts as protocol errors with HTTP metadata.
+- Rejected incomplete order, quote, route, and payment reads so malformed success envelopes cannot masquerade as usable results.
+- Checked partner payout methods, previews, payouts, statistics, and account profile identity or money fields before returning successful reads.
+- Rejected webhook creation and secret-rotation receipts without a usable endpoint identity and one-time signing secret.
+- Rejected receipt-upload acknowledgements without a durable receipt ID.
+- Checked receipt pages for a present continuation cursor and durable receipt IDs while allowing an empty final page.
+- Validated webhook subscription, event, delivery, test, and deletion results while retaining valid empty collections and legacy delivery records.
+- Added focused checks for required identity, state, money, and wrapper fields in exchange, partner, account, verification, and platform results.
+- Verified webhook status numbers exactly and rejected fractional statuses that previously could round to an integer.
+- Added an early configurable webhook body limit with a 1 MiB default and documented bounded ingress reads.
+- Documented the default 24-hour, configurable server retention for webhook create and secret-rotation idempotency receipts.
 
 - Added a Go client for public and HMAC v2 authenticated pings with typed results, response metadata and API errors.
 - Added local HTTP contract tests and an opt-in smoke test for a test installation.
@@ -8,5 +23,5 @@
 - Covered all 79 HTTP operations across the platform, exchange, orders, verification, account, partner and webhook services.
 - Added exact-byte request signing for nested query parameters, JSON, and single-file multipart uploads.
 - Added caller-owned idempotency for order creation, receipt uploads and partner payouts, with replay metadata on responses.
-- Added an independent incoming webhook verifier and a shared fixture signed by the iEXExchanger server implementation.
-- Added coverage checks against the pinned OpenAPI operation registry for all published HTTP operations.
+- Added an independent incoming webhook verifier and a shared fixture signed by the JPcoin server implementation.
+- Added coverage checks against the pinned OpenAPI operation registry and an opt-in isolated sandbox scenario.

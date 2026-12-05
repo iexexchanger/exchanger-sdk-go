@@ -1,6 +1,7 @@
 package exchange
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -325,68 +326,200 @@ type FieldUploadResult struct {
 }
 
 // Routes lists exchange directions using the API's pagination, filter and sort query fields.
+// An empty list is valid; a member without a positive route ID is not.
 func (c *Client) Routes(ctx context.Context, query api.Query, options ...api.RequestOptions) (api.Response[[]Route], error) {
-	return httpclient.Do[[]Route](ctx, c.executor, httpclient.Request{
+	response, err := httpclient.Do[[]Route](ctx, c.executor, httpclient.Request{
 		Method: http.MethodGet, Path: routesPath, Signed: true, Query: query, Options: api.ResolveOptions(options...),
 	})
+	if err != nil {
+		return response, err
+	}
+	for _, route := range response.Result {
+		if route.ID <= 0 {
+			return api.Response[[]Route]{}, &api.ProtocolError{
+				Reason: "invalid routes result", Metadata: response.Metadata,
+			}
+		}
+	}
+	return response, nil
 }
 
-// PaymentSystems lists payment systems and their available directions.
+// PaymentSystems lists payment systems and their available directions. Empty
+// lists and zero-valued display settings are valid, but each member needs an ID.
 func (c *Client) PaymentSystems(ctx context.Context, query api.Query, options ...api.RequestOptions) (api.Response[[]PaymentSystem], error) {
-	return httpclient.Do[[]PaymentSystem](ctx, c.executor, httpclient.Request{
+	response, err := httpclient.Do[[]PaymentSystem](ctx, c.executor, httpclient.Request{
 		Method: http.MethodGet, Path: exchangePath + "/payment-systems", Signed: true, Query: query, Options: api.ResolveOptions(options...),
 	})
+	if err != nil {
+		return response, err
+	}
+	for _, system := range response.Result {
+		if system.ID <= 0 || system.Type != "payment_system" {
+			return api.Response[[]PaymentSystem]{}, &api.ProtocolError{
+				Reason: "invalid payment systems result", Metadata: response.Metadata,
+			}
+		}
+	}
+	return response, nil
 }
 
-// Route reads a direction by its numeric ID.
+// Route reads a direction by its numeric ID. A success result without a
+// positive route identity is reported as a protocol error.
 func (c *Client) Route(ctx context.Context, routeID int64, options ...api.RequestOptions) (api.Response[Route], error) {
-	return httpclient.Do[Route](ctx, c.executor, httpclient.Request{
+	response, err := httpclient.Do[Route](ctx, c.executor, httpclient.Request{
 		Method: http.MethodGet, Path: routesPath + "/" + numericSegment(routeID), Signed: true, Options: api.ResolveOptions(options...),
 	})
+	if err != nil {
+		return response, err
+	}
+	if response.Result.ID <= 0 {
+		return api.Response[Route]{}, &api.ProtocolError{
+			Reason: "invalid route result", Metadata: response.Metadata,
+		}
+	}
+	return response, nil
 }
 
 // RouteDetails reads the operation contract, route data and snapshot by direction ID.
+// It reports a protocol error if the success result lacks a usable route or snapshot.
 func (c *Client) RouteDetails(ctx context.Context, routeID int64, options ...api.RequestOptions) (api.Response[RouteDetail], error) {
-	return httpclient.Do[RouteDetail](ctx, c.executor, httpclient.Request{
+	response, err := httpclient.Do[RouteDetail](ctx, c.executor, httpclient.Request{
 		Method: http.MethodGet, Path: routesPath + "/" + numericSegment(routeID) + "/details", Signed: true, Options: api.ResolveOptions(options...),
 	})
+	return validateRouteDetail(response, err)
 }
 
 // RouteDetailsByPair resolves a direction using the documented ID or currency query fields.
+// It reports a protocol error if the success result lacks a usable route or snapshot.
 func (c *Client) RouteDetailsByPair(ctx context.Context, query api.Query, options ...api.RequestOptions) (api.Response[RouteDetail], error) {
-	return httpclient.Do[RouteDetail](ctx, c.executor, httpclient.Request{
+	response, err := httpclient.Do[RouteDetail](ctx, c.executor, httpclient.Request{
 		Method: http.MethodGet, Path: routesPath + "/details", Signed: true, Query: query, Options: api.ResolveOptions(options...),
 	})
+	return validateRouteDetail(response, err)
 }
 
 // RouteDetailsByCurrencyIDs reads the direction whose give and receive currency IDs match the path.
+// It reports a protocol error if the success result lacks a usable route or snapshot.
 func (c *Client) RouteDetailsByCurrencyIDs(ctx context.Context, fromID, toID int64, options ...api.RequestOptions) (api.Response[RouteDetail], error) {
-	return httpclient.Do[RouteDetail](ctx, c.executor, httpclient.Request{
+	response, err := httpclient.Do[RouteDetail](ctx, c.executor, httpclient.Request{
 		Method: http.MethodGet, Path: routesPath + "/" + numericSegment(fromID) + "/" + numericSegment(toID) + "/details",
 		Signed: true, Options: api.ResolveOptions(options...),
 	})
+	return validateRouteDetail(response, err)
+}
+
+// validateRouteDetail rejects a successful response that lacks a usable route
+// identity or the server snapshot needed for the next operation.
+func validateRouteDetail(response api.Response[RouteDetail], err error) (api.Response[RouteDetail], error) {
+	if err != nil {
+		return response, err
+	}
+	if response.Result.Route.ID <= 0 || !validRouteSnapshot(response.Result.Snapshot, response.Result.Route.ID) {
+		return api.Response[RouteDetail]{}, &api.ProtocolError{
+			Reason: "invalid route detail result", Metadata: response.Metadata,
+		}
+	}
+	return response, nil
+}
+
+// validRouteSnapshot checks the required fields of the opaque server snapshot
+// without rewriting its bytes or interpreting its signature.
+func validRouteSnapshot(raw RouteSnapshot, routeID int64) bool {
+	var snapshot struct {
+		Version         string `json:"version"`
+		RouteID         int64  `json:"route_id"`
+		Hash            string `json:"hash"`
+		ExpirySignature string `json:"expiry_signature"`
+		GeneratedAt     string `json:"generated_at"`
+		ExpiresAt       string `json:"expires_at"`
+	}
+	if err := json.Unmarshal(raw, &snapshot); err != nil {
+		return false
+	}
+	return snapshot.Version != "" && snapshot.RouteID == routeID &&
+		snapshot.Hash != "" && snapshot.ExpirySignature != "" &&
+		snapshot.GeneratedAt != "" && snapshot.ExpiresAt != ""
 }
 
 // RouteCapabilities describes the allowed operations and fields for a direction.
+// It rejects a success result without the matrix fields and signed snapshot.
 func (c *Client) RouteCapabilities(ctx context.Context, routeID int64, options ...api.RequestOptions) (api.Response[RouteCapabilitiesResult], error) {
-	return httpclient.Do[RouteCapabilitiesResult](ctx, c.executor, httpclient.Request{
+	response, err := httpclient.Do[RouteCapabilitiesResult](ctx, c.executor, httpclient.Request{
 		Method: http.MethodGet, Path: routesPath + "/" + numericSegment(routeID) + "/capabilities", Signed: true, Options: api.ResolveOptions(options...),
 	})
+	return validateRouteCapabilities(response, err)
 }
 
-// RouteCapabilitiesByCurrencyIDs resolves capabilities from the ordered give and receive currency IDs.
+// RouteCapabilitiesByCurrencyIDs resolves capabilities from the ordered give
+// and receive currency IDs and validates the returned matrix and snapshot.
 func (c *Client) RouteCapabilitiesByCurrencyIDs(ctx context.Context, fromID, toID int64, options ...api.RequestOptions) (api.Response[RouteCapabilitiesResult], error) {
-	return httpclient.Do[RouteCapabilitiesResult](ctx, c.executor, httpclient.Request{
+	response, err := httpclient.Do[RouteCapabilitiesResult](ctx, c.executor, httpclient.Request{
 		Method: http.MethodGet, Path: routesPath + "/" + numericSegment(fromID) + "/" + numericSegment(toID) + "/capabilities",
 		Signed: true, Options: api.ResolveOptions(options...),
 	})
+	return validateRouteCapabilities(response, err)
+}
+
+// validateRouteCapabilities distinguishes a genuine disabled or empty matrix
+// from absent required objects and arrays in a malformed success result.
+func validateRouteCapabilities(response api.Response[RouteCapabilitiesResult], err error) (api.Response[RouteCapabilitiesResult], error) {
+	if err != nil {
+		return response, err
+	}
+	capabilities := response.Result.Capabilities
+	if capabilities.Version == "" || capabilities.RouteID <= 0 ||
+		!isJSONObject(capabilities.Status) || capabilities.Actions == nil ||
+		!isJSONObject(capabilities.Amounts) || capabilities.Rate.SelectorFees.Mode == "" ||
+		capabilities.Rate.SelectorFees.Options == nil || capabilities.Fields == nil ||
+		capabilities.Endpoints == nil || !validRouteSnapshot(capabilities.Snapshot, capabilities.RouteID) {
+		return api.Response[RouteCapabilitiesResult]{}, &api.ProtocolError{
+			Reason: "invalid route capabilities result", Metadata: response.Metadata,
+		}
+	}
+	return response, nil
+}
+
+// isJSONObject accepts an empty JSON object while rejecting missing, null or
+// array values for a required object-shaped capability field.
+func isJSONObject(raw json.RawMessage) bool {
+	var object map[string]json.RawMessage
+	return json.Unmarshal(raw, &object) == nil && object != nil
 }
 
 // UploadFieldFile uploads one file to a route field. Include the returned token
 // in the array of file tokens for that field when preparing or creating the order.
+// Missing tokens or public file IDs in a success result are protocol errors.
 func (c *Client) UploadFieldFile(ctx context.Context, routeID int64, group FieldGroup, fieldID int64, file api.Upload, options ...api.RequestOptions) (api.Response[FieldUploadResult], error) {
 	path := routesPath + "/" + numericSegment(routeID) + "/fields/" + url.PathEscape(string(group)) + "/" + numericSegment(fieldID) + "/files"
-	return httpclient.Do[FieldUploadResult](ctx, c.executor, httpclient.Request{
+	response, err := httpclient.Do[FieldUploadResult](ctx, c.executor, httpclient.Request{
 		Method: http.MethodPost, Path: path, Signed: true, File: &file, Options: api.ResolveOptions(options...),
 	})
+	if err != nil {
+		return response, err
+	}
+	if response.Result.File.Token == "" || response.Result.File.PublicID == "" ||
+		response.Result.File.SizeBytes < 0 || !hasRequiredFieldUploadMetadata(response.RawResult) {
+		return api.Response[FieldUploadResult]{}, &api.ProtocolError{
+			Reason: "invalid field upload result", Metadata: response.Metadata,
+		}
+	}
+	return response, nil
+}
+
+// hasRequiredFieldUploadMetadata distinguishes absent or null metadata from
+// valid empty strings and a zero-byte upload where the wire schema permits them.
+func hasRequiredFieldUploadMetadata(raw json.RawMessage) bool {
+	var result struct {
+		File map[string]json.RawMessage `json:"file"`
+	}
+	if err := json.Unmarshal(raw, &result); err != nil || result.File == nil {
+		return false
+	}
+	for _, name := range []string{"token", "public_id", "name", "extension", "mime_type", "size_bytes", "expires_at"} {
+		value, present := result.File[name]
+		if !present || bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+			return false
+		}
+	}
+	return true
 }

@@ -20,7 +20,7 @@ import (
 
 const writeTestSecret = "synthetic-core-write-secret"
 
-// TestCanonicalQuery matches the canonical query fixtures published by iEXExchanger.
+// TestCanonicalQuery matches the canonical query fixtures published by JPcoin.
 func TestCanonicalQuery(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -196,6 +196,53 @@ func TestDoRejectsUnrecoverableWrites(t *testing.T) {
 		if !errors.Is(err, api.ErrInvalidIdempotencyKey) {
 			t.Errorf("invalid idempotency key for %s: %v", endpoint, err)
 		}
+	}
+}
+
+// TestResponseLimitAllowsLargeCatalogs verifies the default accepts a valid
+// catalog beyond the former 1 MiB cap while an explicit smaller cap still
+// rejects the response before JSON decoding.
+func TestResponseLimitAllowsLargeCatalogs(t *testing.T) {
+	const path = "/public/catalog"
+	const valueSize = 1 << 20
+	executor := requestExecutor(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-Request-Id", "catalog-request")
+		_, err := io.WriteString(w, `{"state":0,"message":"OK","result":{"catalog":"`+
+			strings.Repeat("x", valueSize)+`"},"meta":{"request_id":"catalog-request","correlation_id":"catalog-request","timestamp":"2026-11-21T18:40:40Z"}}`)
+		if err != nil {
+			t.Error(err)
+		}
+	})
+
+	request := Request{Method: http.MethodGet, Path: path}
+	response, err := Do[map[string]string](t.Context(), executor, request)
+	if err != nil || len(response.Result["catalog"]) != valueSize {
+		t.Fatalf("default response limit rejected a valid catalog: size=%d, error=%v", len(response.Result["catalog"]), err)
+	}
+
+	limited := New(Config{Origin: executor.config.Origin, Timeout: time.Second, MaxResponseBytes: 1 << 20})
+	_, err = Do[map[string]string](t.Context(), limited, request)
+	protocolError, ok := errors.AsType[*api.ProtocolError](err)
+	if !ok || protocolError.Reason != "API response exceeds the size limit" ||
+		protocolError.Metadata.RequestID != "catalog-request" {
+		t.Fatalf("small response limit error = %#v, want bounded protocol error with metadata", err)
+	}
+}
+
+// TestSuccessfulNullResultIsInvalid rejects a successful envelope with no
+// usable payload, even when the caller requests a generic result type.
+func TestSuccessfulNullResultIsInvalid(t *testing.T) {
+	executor := requestExecutor(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, err := io.WriteString(w, `{"state":0,"message":"OK","result":null,"meta":{"request_id":"null-request","correlation_id":"null-request","timestamp":"2026-11-21T18:40:40Z"}}`)
+		if err != nil {
+			t.Error(err)
+		}
+	})
+
+	_, err := Do[map[string]string](t.Context(), executor, Request{Method: http.MethodGet, Path: "/public/catalog"})
+	protocolError, ok := errors.AsType[*api.ProtocolError](err)
+	if !ok || protocolError.Reason != "invalid API result" || protocolError.Metadata.RequestID != "null-request" {
+		t.Fatalf("successful null result error = %#v, want protocol error with metadata", err)
 	}
 }
 

@@ -39,7 +39,7 @@ func TestQuoteSnapshotAndStableOrderReplay(t *testing.T) {
 		}
 		switch request.URL.Path {
 		case "/api/v3/private/exchange/quotes":
-			writeResult(t, writer, http.StatusOK, fmt.Sprintf(`{"quote":{"amounts":{"give":%q,"receive":"4.3200"}},"snapshot":%s}`, amount, snapshot))
+			writeResult(t, writer, http.StatusOK, fmt.Sprintf(`{"quote":{"route":{"id":7},"amounts":{"give":%q,"receive":"4.3200"},"rate":{"value":"10"}},"snapshot":%s}`, amount, snapshot))
 		case "/api/v3/private/exchange/orders":
 			raw, err := io.ReadAll(request.Body)
 			if err != nil {
@@ -199,5 +199,56 @@ func TestCreateRawRetainsPersistedBytes(t *testing.T) {
 	}
 	if _, err := orders.CreateRaw(t.Context(), json.RawMessage(`[]`), "sdk-order-0002"); err == nil {
 		t.Error("a request array must fail before transmission")
+	}
+}
+
+// TestOrderMutationsRejectIncompleteResults ensures a successful HTTP status
+// never turns an order mutation without a recoverable identity into success.
+func TestOrderMutationsRejectIncompleteResults(t *testing.T) {
+	operations := []struct {
+		name string
+		call func(context.Context, *exchange.OrdersClient) (api.Response[exchange.OrderResult], error)
+	}{
+		{
+			name: "create",
+			call: func(ctx context.Context, orders *exchange.OrdersClient) (api.Response[exchange.OrderResult], error) {
+				return orders.Create(ctx, exchange.OrderRequest{}, "sdk-order-invalid-result")
+			},
+		},
+		{
+			name: "confirm",
+			call: func(ctx context.Context, orders *exchange.OrdersClient) (api.Response[exchange.OrderResult], error) {
+				return orders.Confirm(ctx, "public-123", exchange.ConfirmRequest{Type: exchange.ConfirmPaid})
+			},
+		},
+		{
+			name: "cancel",
+			call: func(ctx context.Context, orders *exchange.OrdersClient) (api.Response[exchange.OrderResult], error) {
+				return orders.Cancel(ctx, "public-123")
+			},
+		},
+		{
+			name: "cancel by DELETE",
+			call: func(ctx context.Context, orders *exchange.OrdersClient) (api.Response[exchange.OrderResult], error) {
+				return orders.CancelByDelete(ctx, "public-123")
+			},
+		},
+	}
+	for _, operation := range operations {
+		t.Run(operation.name, func(t *testing.T) {
+			for _, result := range []string{`{}`, `{"order":{}}`, `{"order":{"id":123}}`, `{"order":{"public_id":"public-123"}}`} {
+				t.Run(result, func(t *testing.T) {
+					executor := testExecutor(t, func(writer http.ResponseWriter, _ *http.Request) {
+						writeResult(t, writer, http.StatusOK, result)
+					})
+					_, err := operation.call(t.Context(), exchange.NewOrders(executor))
+					protocolError, ok := errors.AsType[*api.ProtocolError](err)
+					if !ok || protocolError.Reason != "invalid order result" ||
+						protocolError.Metadata.HTTPStatus != http.StatusOK || protocolError.Metadata.RequestID != "test-request" {
+						t.Fatalf("error = %#v, want invalid order result with response metadata", err)
+					}
+				})
+			}
+		})
 	}
 }

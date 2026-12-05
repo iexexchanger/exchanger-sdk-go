@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"math"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -16,6 +15,12 @@ import (
 )
 
 const maxSafeInteger = 9_007_199_254_740_991
+
+// DefaultWebhookBodyLimit is the maximum number of raw bytes accepted by a
+// verifier created with NewVerifier. The compact v2 notification contains only
+// event metadata and a resource reference; callers should enforce this same
+// limit while reading the HTTP request body.
+const DefaultWebhookBodyLimit = 1 << 20
 
 var (
 	uuidPattern     = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
@@ -60,13 +65,23 @@ type ResourceReference struct {
 type Verifier struct {
 	secret           string
 	toleranceSeconds int64
+	maxBodyBytes     int
 }
 
 // NewVerifier configures an endpoint's signing secret and an optional delivery
-// timestamp tolerance in whole seconds. The default is 300 seconds.
+// timestamp tolerance in whole seconds. The default tolerance is 300 seconds,
+// and the default raw body limit is DefaultWebhookBodyLimit.
 func NewVerifier(secret string, tolerance ...time.Duration) (*Verifier, error) {
-	if secret == "" || len(tolerance) > 1 {
-		return nil, errors.New("exchanger: a webhook secret and at most one tolerance are required")
+	return NewVerifierWithBodyLimit(secret, DefaultWebhookBodyLimit, tolerance...)
+}
+
+// NewVerifierWithBodyLimit creates a verifier with a caller-selected raw body
+// limit. The limit must be positive and should also be applied at the HTTP
+// ingress before reading the body into memory. A zero tolerance is permitted
+// and requires the delivery timestamp to match the caller's clock exactly.
+func NewVerifierWithBodyLimit(secret string, maxBodyBytes int, tolerance ...time.Duration) (*Verifier, error) {
+	if secret == "" || len(tolerance) > 1 || maxBodyBytes <= 0 {
+		return nil, errors.New("exchanger: a webhook secret, positive body limit and at most one tolerance are required")
 	}
 	window := int64(300)
 	if len(tolerance) == 1 {
@@ -76,7 +91,7 @@ func NewVerifier(secret string, tolerance ...time.Duration) (*Verifier, error) {
 		window = int64(tolerance[0] / time.Second)
 	}
 
-	return &Verifier{secret: secret, toleranceSeconds: window}, nil
+	return &Verifier{secret: secret, toleranceSeconds: window, maxBodyBytes: maxBodyBytes}, nil
 }
 
 // String formats the verifier without exposing its endpoint secret.
@@ -98,6 +113,12 @@ func (v *Verifier) Verify(headers http.Header, rawBody []byte) (Notification, er
 // VerifyAt verifies a delivery with the caller's clock. A rejected delivery
 // always returns ErrInvalidNotification without embedding untrusted data.
 func (v *Verifier) VerifyAt(headers http.Header, rawBody []byte, now time.Time) (Notification, error) {
+	// Reject large unauthenticated bodies before hashing them. HTTP handlers
+	// must also bound their reads because rawBody is already in memory here.
+	if len(rawBody) > v.maxBodyBytes {
+		return Notification{}, ErrInvalidNotification
+	}
+
 	signed, ok := collectSignedHeaders(headers)
 	nowSeconds := now.Unix()
 	if !ok || v.secret == "" || nowSeconds < 0 || nowSeconds > maxSafeInteger ||
@@ -286,15 +307,75 @@ func compactData(raw json.RawMessage) (NotificationData, bool) {
 	return result, true
 }
 
-// statusNumber accepts JSON integers, including integral decimal notation, in the safe range.
+// statusNumber accepts mathematical JSON integers, including integral decimal
+// and exponent notation. It compares decimal digits directly so fractional
+// values cannot round into integers and large exponents cannot amplify work.
 func statusNumber(raw json.RawMessage) *int64 {
-	if len(raw) == 0 || (raw[0] != '-' && (raw[0] < '0' || raw[0] > '9')) {
+	if len(raw) == 0 || (raw[0] != '-' && (raw[0] < '0' || raw[0] > '9')) || !json.Valid(raw) {
 		return nil
 	}
-	value, err := strconv.ParseFloat(string(raw), 64)
-	if err != nil || math.Abs(value) > maxSafeInteger || math.Trunc(value) != value {
+
+	number := string(raw)
+	negative := strings.HasPrefix(number, "-")
+	if negative {
+		number = number[1:]
+	}
+
+	exponent := int64(0)
+	if exponentIndex := strings.IndexAny(number, "eE"); exponentIndex >= 0 {
+		exponentText := number[exponentIndex+1:]
+		number = number[:exponentIndex]
+		// A zero significand stays zero even if its valid JSON exponent is too
+		// large for int64. Nonzero values with that exponent cannot fit.
+		if strings.Trim(number, "0.") == "" {
+			zero := int64(0)
+			return &zero
+		}
+		var err error
+		exponent, err = strconv.ParseInt(exponentText, 10, 64)
+		if err != nil {
+			return nil
+		}
+	}
+
+	fractionDigits := 0
+	if pointIndex := strings.IndexByte(number, '.'); pointIndex >= 0 {
+		fractionDigits = len(number) - pointIndex - 1
+		number = number[:pointIndex] + number[pointIndex+1:]
+	}
+	digits := strings.TrimLeft(number, "0")
+	if digits == "" {
+		zero := int64(0)
+		return &zero
+	}
+
+	// More than 16 integer digits cannot fit the interoperable safe range.
+	// Bound the exponent before computing the decimal point position.
+	if exponent < -int64(len(digits)) ||
+		(exponent > int64(fractionDigits) && exponent-int64(fractionDigits) > 15) {
 		return nil
 	}
-	result := int64(value)
+	integerDigits := int64(len(digits)) + exponent - int64(fractionDigits)
+	if integerDigits <= 0 || integerDigits > 16 {
+		return nil
+	}
+	if integerDigits < int64(len(digits)) && strings.Trim(digits[integerDigits:], "0") != "" {
+		return nil
+	}
+
+	integerText := digits[:min(int(integerDigits), len(digits))]
+	if integerDigits > int64(len(digits)) {
+		integerText += strings.Repeat("0", int(integerDigits)-len(digits))
+	}
+	result, err := strconv.ParseInt(integerText, 10, 64)
+	if err != nil {
+		return nil
+	}
+	if result < -maxSafeInteger || result > maxSafeInteger {
+		return nil
+	}
+	if negative {
+		result = -result
+	}
 	return &result
 }

@@ -127,35 +127,105 @@ type PayoutPreviewResult struct {
 	Preview PayoutPreview `json:"preview"`
 }
 
-// PayoutMethods returns the allowed methods and current payout balance.
+// PayoutMethods returns the allowed methods and current payout balance. It
+// reports a protocol error if the response omits exact balance or fee values.
 func (c *Client) PayoutMethods(ctx context.Context, options ...api.RequestOptions) (api.Response[PayoutMethodsResult], error) {
-	return read[PayoutMethodsResult](ctx, c, "/private/partner/payout-methods", nil, options)
+	response, err := read[PayoutMethodsResult](ctx, c, "/private/partner/payout-methods", nil, options)
+	if err != nil {
+		return response, err
+	}
+
+	methods := response.Result
+	if methods.Balance.Available == "" || methods.Balance.MinimumPayout == "" || methods.Methods == nil {
+		return api.Response[PayoutMethodsResult]{}, &api.ProtocolError{
+			Reason: "invalid payout methods result", Metadata: response.Metadata,
+		}
+	}
+	for _, method := range methods.Methods {
+		if method.CurrencyID <= 0 || method.Fees.Percent == "" || method.Fees.Fixed == "" {
+			return api.Response[PayoutMethodsResult]{}, &api.ProtocolError{
+				Reason: "invalid payout methods result", Metadata: response.Metadata,
+			}
+		}
+	}
+
+	return response, nil
 }
 
 // Payouts lists existing withdrawals with optional filters and pagination.
+// Each returned item must retain its durable identity and exact amounts.
 func (c *Client) Payouts(ctx context.Context, query api.Query, options ...api.RequestOptions) (api.Response[[]Payout], error) {
-	return read[[]Payout](ctx, c, "/private/partner/payouts", query, options)
+	response, err := read[[]Payout](ctx, c, "/private/partner/payouts", query, options)
+	if err != nil {
+		return response, err
+	}
+	for _, payout := range response.Result {
+		if !validHistoricalPayout(payout) {
+			return api.Response[[]Payout]{}, &api.ProtocolError{
+				Reason: "invalid payout list result", Metadata: response.Metadata,
+			}
+		}
+	}
+	return response, nil
 }
 
-// Payout reads an existing withdrawal by its numeric identifier.
+// Payout reads an existing withdrawal by its numeric identifier. Historical
+// payouts may have an empty base currency code, but their identity and exact
+// amount strings must be present.
 func (c *Client) Payout(ctx context.Context, id int64, options ...api.RequestOptions) (api.Response[PayoutResult], error) {
-	return read[PayoutResult](ctx, c, "/private/partner/payouts/"+strconv.FormatInt(id, 10), nil, options)
+	response, err := read[PayoutResult](ctx, c, "/private/partner/payouts/"+strconv.FormatInt(id, 10), nil, options)
+	if err != nil {
+		return response, err
+	}
+
+	// Historical payouts may lack a base currency code, but always retain
+	// their durable identity and both exact amount strings.
+	if !validHistoricalPayout(response.Result.Payout) {
+		return api.Response[PayoutResult]{}, &api.ProtocolError{
+			Reason: "invalid payout result", Metadata: response.Metadata,
+		}
+	}
+
+	return response, nil
+}
+
+// validHistoricalPayout requires the fields retained for every recorded
+// payout. Its base currency may be empty on old records without a snapshot.
+func validHistoricalPayout(payout Payout) bool {
+	return payout.ID > 0 && payout.Status != "" &&
+		payout.Amount.Requested != "" && payout.Amount.Base != ""
 }
 
 // PreviewPayout estimates fees and the amount to send using the current exchange rate.
-// It neither reserves funds nor fixes the rate for a later request.
+// It neither reserves funds nor fixes the rate for a later request. Missing
+// exact amounts, fees or currency identity yield a protocol error.
 func (c *Client) PreviewPayout(ctx context.Context, input PayoutRequest, options ...api.RequestOptions) (api.Response[PayoutPreviewResult], error) {
 	if err := input.validateAmount(); err != nil {
 		return api.Response[PayoutPreviewResult]{}, err
 	}
 
-	return httpclient.Do[PayoutPreviewResult](ctx, c.executor, httpclient.Request{
+	response, err := httpclient.Do[PayoutPreviewResult](ctx, c.executor, httpclient.Request{
 		Method:  http.MethodPost,
 		Path:    "/private/partner/payouts/preview",
 		Signed:  true,
 		Body:    input,
 		Options: api.ResolveOptions(options...),
 	})
+	if err != nil {
+		return response, err
+	}
+
+	preview := response.Result.Preview
+	if preview.Amount.Requested == "" || preview.Amount.Base == "" ||
+		preview.Amount.BaseCurrency == "" || preview.Currency.ID <= 0 ||
+		preview.Currency.Code == nil || *preview.Currency.Code == "" || preview.Fees.Percent == "" ||
+		preview.Fees.Fixed == "" || preview.CalculatedAt == "" {
+		return api.Response[PayoutPreviewResult]{}, &api.ProtocolError{
+			Reason: "invalid payout preview result", Metadata: response.Metadata,
+		}
+	}
+
+	return response, nil
 }
 
 // CreatePayout submits a withdrawal and may reserve funds. Persist the key and
@@ -168,11 +238,22 @@ func (c *Client) CreatePayout(ctx context.Context, input PayoutRequest, key stri
 
 	requestOptions := api.ResolveOptions(options...)
 	requestOptions.IdempotencyKey = key
-	return httpclient.Do[PayoutReceipt](ctx, c.executor, httpclient.Request{
+	response, err := httpclient.Do[PayoutReceipt](ctx, c.executor, httpclient.Request{
 		Method:  http.MethodPost,
 		Path:    "/private/partner/payouts",
 		Signed:  true,
 		Body:    input,
 		Options: requestOptions,
 	})
+	if err != nil {
+		return response, err
+	}
+	if response.Result.Payout.ID <= 0 || response.Result.Payout.Status == "" ||
+		response.Result.Payout.Amount.Requested == "" || response.Result.Payout.Amount.Base == "" ||
+		response.Result.Payout.Amount.BaseCurrency == "" {
+		return api.Response[PayoutReceipt]{}, &api.ProtocolError{
+			Reason: "invalid payout result", Metadata: response.Metadata,
+		}
+	}
+	return response, nil
 }

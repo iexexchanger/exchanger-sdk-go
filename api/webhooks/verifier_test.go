@@ -1,15 +1,19 @@
 package webhooks
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
 
-// deliveryFixture contains the exact bytes and headers produced by iEXExchanger's
+// deliveryFixture contains the exact bytes and headers produced by JPcoin's
 // WebhookSigner for a synthetic order status transition.
 type deliveryFixture struct {
 	Secret  string            `json:"secret"`
@@ -103,4 +107,120 @@ func TestCompactDataRejectsPrivateFields(t *testing.T) {
 			t.Fatalf("accepted an invalid compact payload: %s", body)
 		}
 	}
+}
+
+// TestVerifierBodyLimit rejects a valid signed notification before hashing when
+// it exceeds the selected limit, while preserving acceptance at that limit.
+func TestVerifierBodyLimit(t *testing.T) {
+	fixture, headers := loadFixture(t)
+	now := time.Unix(fixture.Now, 0)
+	if _, err := NewVerifierWithBodyLimit(fixture.Secret, 0); err == nil {
+		t.Fatal("expected zero body limit to be rejected")
+	}
+	if _, err := NewVerifierWithBodyLimit(fixture.Secret, -1); err == nil {
+		t.Fatal("expected negative body limit to be rejected")
+	}
+
+	limited, err := NewVerifierWithBodyLimit(fixture.Secret, len(fixture.Body)-1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := limited.VerifyAt(headers, []byte(fixture.Body), now); !errors.Is(err, ErrInvalidNotification) {
+		t.Fatalf("expected size rejection, got %v", err)
+	}
+
+	exact, err := NewVerifierWithBodyLimit(fixture.Secret, len(fixture.Body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := exact.VerifyAt(headers, []byte(fixture.Body), now); err != nil {
+		t.Fatalf("expected a valid delivery at the size limit: %v", err)
+	}
+
+	standard, err := NewVerifier(fixture.Secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if standard.maxBodyBytes != DefaultWebhookBodyLimit {
+		t.Fatalf("unexpected default body limit: %d", standard.maxBodyBytes)
+	}
+}
+
+// TestVerifierRejectsFractionalSignedStatus proves that a correctly signed
+// malformed notification cannot round a fractional status into an integer.
+func TestVerifierRejectsFractionalSignedStatus(t *testing.T) {
+	fixture, headers := loadFixture(t)
+	body := strings.Replace(fixture.Body, `"from_status":2`, `"from_status":9007199254740990.5`, 1)
+	if body == fixture.Body {
+		t.Fatal("fixture does not contain the expected status field")
+	}
+	resignFixture(headers, body, fixture.Secret)
+
+	verifier, err := NewVerifier(fixture.Secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := verifier.VerifyAt(headers, []byte(body), time.Unix(fixture.Now, 0)); !errors.Is(err, ErrInvalidNotification) {
+		t.Fatalf("expected fractional status rejection, got %v", err)
+	}
+}
+
+// TestStatusNumberPreservesIntegerSemantics checks exact decimal and exponent
+// forms at the interoperable limit without accepting rounded fractions.
+func TestStatusNumberPreservesIntegerSemantics(t *testing.T) {
+	tests := []struct {
+		name  string
+		value string
+		want  int64
+		valid bool
+	}{
+		{"zero", "0", 0, true},
+		{"negative zero", "-0", 0, true},
+		{"negative integer", "-2", -2, true},
+		{"integer decimal", "2.0", 2, true},
+		{"integer exponent", "2e0", 2, true},
+		{"decimal exponent", "1.2e1", 12, true},
+		{"negative exponent integer", "100e-2", 1, true},
+		{"large but safe exponent", "1e15", 1_000_000_000_000_000, true},
+		{"zero with huge exponent", "0e999999999999999999999", 0, true},
+		{"maximum safe integer", "9007199254740991", maxSafeInteger, true},
+		{"maximum safe decimal", "9007199254740991.0", maxSafeInteger, true},
+		{"fraction near safe limit", "9007199254740990.5", 0, false},
+		{"small fractional part", "2.0000000000000001", 0, false},
+		{"outside safe range", "9007199254740992", 0, false},
+		{"huge exponent", "1e999999999999999999999", 0, false},
+		{"negative fractional exponent", "2e-1", 0, false},
+		{"string", `"2"`, 0, false},
+		{"malformed number", "01", 0, false},
+	}
+
+	for _, testcase := range tests {
+		t.Run(testcase.name, func(t *testing.T) {
+			actual := statusNumber(json.RawMessage(testcase.value))
+			if (actual != nil) != testcase.valid {
+				t.Fatalf("statusNumber(%s) valid=%v, want %v", testcase.value, actual != nil, testcase.valid)
+			}
+			if actual != nil && *actual != testcase.want {
+				t.Fatalf("statusNumber(%s)=%d, want %d", testcase.value, *actual, testcase.want)
+			}
+		})
+	}
+}
+
+// resignFixture signs changed fixture bytes with the synthetic endpoint secret.
+// The result exercises payload validation after successful authentication.
+func resignFixture(headers http.Header, body, secret string) {
+	digest := sha256.Sum256([]byte(body))
+	canonical := strings.Join([]string{
+		"webhook-v2",
+		headers.Get("X-Webhook-Event-Id"),
+		headers.Get("X-Webhook-Event-Type"),
+		headers.Get("X-Webhook-Timestamp"),
+		headers.Get("X-Webhook-Attempt"),
+		headers.Get("X-Webhook-Nonce"),
+		hex.EncodeToString(digest[:]),
+	}, "\n")
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(canonical))
+	headers.Set("X-Webhook-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 }

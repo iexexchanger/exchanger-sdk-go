@@ -17,12 +17,13 @@ import (
 
 // Config contains the validated settings used by the HTTP executor.
 type Config struct {
-	Origin    url.URL
-	Token     string
-	Secret    string
-	Locale    string
-	Timeout   time.Duration
-	Transport http.RoundTripper
+	Origin           url.URL
+	Token            string
+	Secret           string
+	Locale           string
+	Timeout          time.Duration
+	Transport        http.RoundTripper
+	MaxResponseBytes int64
 }
 
 // Executor sends requests to one origin and decodes the common API envelope.
@@ -36,6 +37,9 @@ type Executor struct {
 // New constructs an executor. Its default private transport uses fresh HTTP/1.1
 // connections so net/http cannot replay a signed request on a reused connection.
 func New(config Config) *Executor {
+	if config.MaxResponseBytes == 0 {
+		config.MaxResponseBytes = defaultMaxResponseBytes
+	}
 	publicTransport := config.Transport
 	privateTransport := config.Transport
 	if config.Transport == nil {
@@ -158,7 +162,7 @@ func Do[T any](ctx context.Context, executor *Executor, operation Request) (api.
 	}
 	defer response.Body.Close()
 
-	return decode[T](response)
+	return decode[T](response, executor.config.MaxResponseBytes)
 }
 
 // operationURL retains pre-escaped path segments and uses the canonical query

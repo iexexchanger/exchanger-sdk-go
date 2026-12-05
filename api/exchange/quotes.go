@@ -271,8 +271,21 @@ type PreflightChecks struct {
 }
 
 // Quote calculates amounts without creating an order or reserving liquidity.
+// A success response missing the route, amounts, rate or signed snapshot is a
+// protocol error because it cannot safely be used for a subsequent order.
 func (c *Client) Quote(ctx context.Context, input QuoteRequest, options ...api.RequestOptions) (api.Response[QuoteResult], error) {
-	return httpclient.Do[QuoteResult](ctx, c.executor, httpclient.Request{
+	response, err := httpclient.Do[QuoteResult](ctx, c.executor, httpclient.Request{
 		Method: http.MethodPost, Path: exchangePath + "/quotes", Signed: true, Body: input, Options: api.ResolveOptions(options...),
 	})
+	if err != nil {
+		return response, err
+	}
+	quote := response.Result.Quote
+	if quote.Route.ID <= 0 || quote.Amounts.Give == "" || quote.Amounts.Receive == "" ||
+		quote.Rate.Value == "" || !validRouteSnapshot(response.Result.Snapshot, quote.Route.ID) {
+		return api.Response[QuoteResult]{}, &api.ProtocolError{
+			Reason: "invalid quote result", Metadata: response.Metadata,
+		}
+	}
+	return response, nil
 }

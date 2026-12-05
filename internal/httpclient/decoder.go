@@ -1,6 +1,7 @@
 package httpclient
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -10,7 +11,7 @@ import (
 	"github.com/iexexchanger/exchanger-sdk-go/api"
 )
 
-const maxResponseBytes = 1 << 20
+const defaultMaxResponseBytes int64 = 128 << 20
 
 // envelope holds the common v3 response fields until a result type is selected.
 type envelope struct {
@@ -29,14 +30,14 @@ type errorPayload struct {
 
 // decode distinguishes a valid API error from a malformed response and a read
 // failure. It retains tracing headers even when a proxy returns a non-API body.
-func decode[T any](response *http.Response) (api.Response[T], error) {
+func decode[T any](response *http.Response, maxResponseBytes int64) (api.Response[T], error) {
 	var result api.Response[T]
 	metadata := headerMetadata(response)
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
 	if err != nil {
 		return result, &api.TransportError{Err: err, Metadata: metadata}
 	}
-	if len(body) > maxResponseBytes {
+	if int64(len(body)) > maxResponseBytes {
 		return result, &api.ProtocolError{Reason: "API response exceeds the size limit", Metadata: metadata}
 	}
 
@@ -63,6 +64,9 @@ func decode[T any](response *http.Response) (api.Response[T], error) {
 			Details: decoded.Error.Details, Metadata: metadata,
 		}
 	case *decoded.State == 0 && response.StatusCode >= 200 && response.StatusCode < 300 && decoded.Result != nil:
+		if bytes.Equal(bytes.TrimSpace(decoded.Result), []byte("null")) {
+			return result, &api.ProtocolError{Reason: "invalid API result", Metadata: metadata}
+		}
 		if err := json.Unmarshal(decoded.Result, &result.Result); err != nil {
 			return api.Response[T]{}, &api.ProtocolError{Reason: "invalid API result", Metadata: metadata}
 		}

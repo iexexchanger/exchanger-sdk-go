@@ -1,7 +1,10 @@
 package exchanger
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -10,6 +13,7 @@ import (
 )
 
 const defaultTimeout = 30 * time.Second
+const redactedCredential = "[redacted]"
 
 // Config identifies one installation and supplies credentials for its private API.
 // Leave both credential fields empty to use the public API.
@@ -24,12 +28,75 @@ type Config struct {
 	Locale string
 	// Timeout limits each request, including reading its response. Zero uses 30 seconds.
 	Timeout time.Duration
+	// MaxResponseBytes limits the HTTP response body before JSON decoding. Zero
+	// uses 128 MiB; choose a larger value when an installation returns a larger
+	// catalog, or a smaller value when the application has a tighter memory budget.
+	MaxResponseBytes int64
 	// AllowInsecureLoopback permits HTTP for local development on loopback.
 	AllowInsecureLoopback bool
 	// Transport optionally replaces the default HTTP transport. It must be safe
 	// for concurrent use and preserve the signed request on the configured origin.
 	// It must avoid replaying requests after they may have reached that origin.
 	Transport http.RoundTripper
+}
+
+// String formats configuration without disclosing reusable API credentials.
+// Logging credential fields individually remains the caller's responsibility.
+func (config Config) String() string {
+	return fmt.Sprintf(
+		"exchanger.Config{Origin:%q, BearerToken:[redacted], HMACSecret:[redacted], "+
+			"Locale:%q, Timeout:%s, MaxResponseBytes:%d, AllowInsecureLoopback:%t, Transport:%T}",
+		config.safeField(config.Origin), config.safeField(config.Locale), config.Timeout,
+		config.MaxResponseBytes, config.AllowInsecureLoopback, config.Transport,
+	)
+}
+
+// GoString keeps Go-syntax diagnostic formatting from exposing the credentials.
+func (config Config) GoString() string {
+	return config.String()
+}
+
+// LogValue redacts credentials when Config is passed to the standard
+// structured logger as an attribute value.
+func (config Config) LogValue() slog.Value {
+	return slog.StringValue(config.String())
+}
+
+// MarshalJSON serializes only safe configuration values. Credential fields are
+// always redacted, so JSON diagnostics cannot become a reusable credential
+// source. Load actual credentials from a secret store when reconstructing Config.
+func (config Config) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		Origin                string        `json:"Origin"`
+		BearerToken           string        `json:"BearerToken"`
+		HMACSecret            string        `json:"HMACSecret"`
+		Locale                string        `json:"Locale"`
+		Timeout               time.Duration `json:"Timeout"`
+		MaxResponseBytes      int64         `json:"MaxResponseBytes"`
+		AllowInsecureLoopback bool          `json:"AllowInsecureLoopback"`
+		Transport             string        `json:"Transport"`
+	}{
+		Origin:                config.safeField(config.Origin),
+		BearerToken:           redactedCredential,
+		HMACSecret:            redactedCredential,
+		Locale:                config.safeField(config.Locale),
+		Timeout:               config.Timeout,
+		MaxResponseBytes:      config.MaxResponseBytes,
+		AllowInsecureLoopback: config.AllowInsecureLoopback,
+		Transport:             fmt.Sprintf("%T", config.Transport),
+	})
+}
+
+// safeField also protects public fields when a caller accidentally embeds a
+// credential in an origin or locale before Config is validated.
+func (config Config) safeField(value string) string {
+	if config.BearerToken != "" && strings.Contains(value, config.BearerToken) {
+		return redactedCredential
+	}
+	if config.HMACSecret != "" && strings.Contains(value, config.HMACSecret) {
+		return redactedCredential
+	}
+	return value
 }
 
 // parseOrigin validates the installation authority before credentials are used.

@@ -115,15 +115,130 @@ type ClientHealthResult struct {
 
 // Scopes reads permission definitions and their risk information for the current client.
 func (c *Client) Scopes(ctx context.Context, options ...api.RequestOptions) (api.Response[ScopesResult], error) {
-	return read[ScopesResult](ctx, c, "/private/scopes", true, options)
+	response, err := read[ScopesResult](ctx, c, "/private/scopes", true, options)
+	return validatePlatformResult(response, err, validScopes(response.Result, response.RawResult), "invalid scopes result")
 }
 
 // Usage reads the current credential's quotas, recorded usage, and estimated billing.
 func (c *Client) Usage(ctx context.Context, options ...api.RequestOptions) (api.Response[UsageSummary], error) {
-	return read[UsageSummary](ctx, c, "/private/usage", true, options)
+	response, err := read[UsageSummary](ctx, c, "/private/usage", true, options)
+	return validatePlatformResult(response, err, validUsage(response.Result, response.RawResult), "invalid usage result")
 }
 
 // ClientHealth reads diagnostic status for the current client integration.
 func (c *Client) ClientHealth(ctx context.Context, options ...api.RequestOptions) (api.Response[ClientHealthResult], error) {
-	return read[ClientHealthResult](ctx, c, "/private/health/client", true, options)
+	response, err := read[ClientHealthResult](ctx, c, "/private/health/client", true, options)
+	return validatePlatformResult(response, err, validClientHealth(response.Result, response.RawResult), "invalid client health result")
+}
+
+// validScopes allows an empty catalog while requiring a usable identity and
+// risk classification for each advertised scope. False grantability is valid.
+func validScopes(result ScopesResult, raw json.RawMessage) bool {
+	if result.Scopes == nil {
+		return false
+	}
+	var fields struct {
+		Scopes []json.RawMessage `json:"scopes"`
+	}
+	if err := json.Unmarshal(raw, &fields); err != nil || len(fields.Scopes) != len(result.Scopes) {
+		return false
+	}
+	for index, scope := range result.Scopes {
+		if _, ok := requiredJSONFields(fields.Scopes[index],
+			"scope", "group", "title", "description", "risk", "grantable", "endpoints"); !ok {
+			return false
+		}
+		if scope.Scope == "" || scope.Group == "" || scope.Title == "" ||
+			scope.Risk == "" || scope.Endpoints == nil {
+			return false
+		}
+	}
+	return true
+}
+
+// validUsage distinguishes an absent summary from the explicit null token
+// response returned when no personal access token is available. Existing token
+// summaries must retain exact billing strings and all three usage periods.
+func validUsage(result UsageSummary, raw json.RawMessage) bool {
+	fields, ok := requiredJSONFields(raw, "api_token", "quota", "billing", "usage")
+	if !ok || result.Usage == nil {
+		return false
+	}
+	if result.Token == nil {
+		return result.Quota == nil && result.Billing == nil
+	}
+	if _, ok := requiredJSONFields(fields["api_token"],
+		"id", "name", "status", "plan", "billable"); !ok {
+		return false
+	}
+	quotaFields, ok := requiredJSONFields(fields["quota"], "day", "month")
+	if !ok {
+		return false
+	}
+	for _, period := range []string{"day", "month"} {
+		if _, ok := requiredJSONFields(quotaFields[period],
+			"limit", "used", "remaining", "resets_at"); !ok {
+			return false
+		}
+	}
+	if _, ok := requiredJSONFields(fields["billing"],
+		"currency", "unit_price", "billable_units", "estimated_amount"); !ok {
+		return false
+	}
+	usageFields, ok := requiredJSONFields(fields["usage"], "hour", "day", "month")
+	if !ok {
+		return false
+	}
+	for _, period := range []string{"hour", "day", "month"} {
+		if _, ok := requiredJSONFields(usageFields[period],
+			"requests", "errors", "billable_units", "total_duration_ms"); !ok {
+			return false
+		}
+	}
+	if result.Token.ID <= 0 || result.Token.Status == "" || result.Token.Plan == "" ||
+		result.Quota == nil || result.Billing == nil ||
+		result.Quota.Day.ResetsAt == "" || result.Quota.Month.ResetsAt == "" ||
+		result.Billing.Currency == "" || result.Billing.UnitPrice == "" ||
+		result.Billing.EstimatedAmount == "" {
+		return false
+	}
+	for _, period := range []string{"hour", "day", "month"} {
+		if _, exists := result.Usage[period]; !exists {
+			return false
+		}
+	}
+	return true
+}
+
+// validClientHealth enforces the diagnostic envelope while retaining future
+// fields and the documented nullable token, quota and security projections.
+func validClientHealth(result ClientHealthResult, raw json.RawMessage) bool {
+	health := result.Health
+	if health.Version == "" || health.Status == "" || health.Time == "" ||
+		!isJSONObject(health.Client) || !isJSONObject(health.Webhooks) ||
+		!isJSONObject(health.Contracts) {
+		return false
+	}
+	fields, ok := requiredJSONFields(raw, "health")
+	if !ok {
+		return false
+	}
+	_, ok = requiredJSONFields(fields["health"],
+		"version", "status", "client", "token", "quota", "security", "webhooks", "contracts", "time")
+	return ok
+}
+
+// requiredJSONFields confirms that an object contains each documented member.
+// Presence is checked separately from value so false, zero and null stay valid.
+func requiredJSONFields(raw json.RawMessage, names ...string) (map[string]json.RawMessage, bool) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+		return nil, false
+	}
+	for _, name := range names {
+		if _, exists := fields[name]; !exists {
+			return nil, false
+		}
+	}
+	return fields, true
 }

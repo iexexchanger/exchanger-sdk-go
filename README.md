@@ -1,11 +1,13 @@
 # iEXExchanger Go SDK
 
-HTTP client for all 79 iEXExchanger v3 API operations and incoming v2 webhooks. Requires Go 1.26 or later. [Operations by public method](testdata/contract/coverage.json) · [Russian quickstart](docs/quickstart.ru.md)
+HTTP client for all 79 iEXExchanger v3 API operations and incoming v2 webhooks. Requires Go 1.26 or later. [Operations by public method](testdata/contract/coverage.json) · [Executable examples](examples/README.md) · [Russian quickstart](docs/quickstart.ru.md)
 
 ## Install
 
+After the `v0.1.0` release tag is published, add the SDK to your module:
+
 ```sh
-go get github.com/iexexchanger/exchanger-sdk-go@main
+go get github.com/iexexchanger/exchanger-sdk-go@v0.1.0
 ```
 
 ## Check API availability
@@ -54,6 +56,10 @@ A public-only client can leave both credential fields empty. Public ping omits c
 
 The SDK uses a configurable timeout and stops at redirects. Its default signed transport uses a fresh HTTP/1.1 connection per request to prevent transparent replay after the request may have been sent. A custom `Transport` must preserve signed requests and their destination and avoid retries after ambiguous failures.
 
+`Config.MaxResponseBytes` bounds each response body before JSON decoding. The default is 128 MiB to accommodate large installation catalogs; set a smaller or larger positive limit to match the installation and your application's memory budget. A response exceeding the limit returns `*api.ProtocolError` with available HTTP metadata.
+
+`Config` redacts the bearer token and HMAC secret in `fmt`, `slog`, and JSON diagnostics. JSON serialization intentionally cannot persist credentials: load them from a secret store when constructing a new client. Do not log either exported credential field separately.
+
 Use `errors.As` with `*api.APIError` for API codes and error details, `*api.ProtocolError` for an invalid API response, and `*api.TransportError` for network failures. Response metadata includes request ID, correlation ID, server timestamp, HTTP status and the original `Retry-After` header when present.
 
 ## Exchange and payment
@@ -96,8 +102,10 @@ Pass `api.Query` with nested filters to list operations. With cursor pagination,
 - `Verification()` handles order, identity and card verification, including one-file upload intents.
 - `Partner()` handles balance, exchanges, referrals and payouts. An omitted payout amount selects the available balance. Supply an exact decimal string and a durable operation key when recording a payout for a specific amount.
 - `Account()` exposes the integration's customer profile and reviews.
-- `Webhooks()` manages subscriptions and delivery history. For incoming events, construct `webhooks.NewVerifier(secret)` from `api/webhooks` with the subscription secret. Pass the original headers and raw body to `Verify`, then persist the event ID to deduplicate deliveries.
+- `Webhooks()` manages subscriptions and delivery history. For incoming events, construct `webhooks.NewVerifier(secret)` from `api/webhooks` with the subscription secret. Pass the original headers and raw body to `Verify`, then persist the event ID to deduplicate deliveries. Bound the HTTP read before loading the body: `request.Body = http.MaxBytesReader(writer, request.Body, webhooks.DefaultWebhookBodyLimit)`. The default verifier limit is 1 MiB; use `NewVerifierWithBodyLimit` and the same ingress limit if your installation requires a larger compact v2 notification.
 - `Platform()` exposes scopes, usage, health and the published contracts and schemas.
+
+An idempotency key on webhook creation or secret rotation recovers the original one-time receipt only while the server retains it. The default retention is 24 hours and installations may configure 1–720 hours. After that window, inspect the subscription before creating another or deliberately rotating its secret.
 
 ## Tests
 
@@ -113,4 +121,4 @@ To verify real HTTP responses, set `IEX_SDK_TEST_ORIGIN`, `IEX_SDK_TEST_BEARER_T
 go test -run '^TestLivePing$' -count=1 -v .
 ```
 
-The test fixtures record the OpenAPI contract version and the operation registry checksum in `testdata/contract/source.json`.
+The test fixtures record the OpenAPI contract version and operation registry checksum in `testdata/contract/source.json`.

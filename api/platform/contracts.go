@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/url"
@@ -52,40 +53,102 @@ type SchemaResult struct {
 
 // PublicContracts returns the published contracts without credentials.
 func (c *Client) PublicContracts(ctx context.Context, options ...api.RequestOptions) (api.Response[ContractsResult], error) {
-	return read[ContractsResult](ctx, c, "/public/contracts", false, options)
+	response, err := read[ContractsResult](ctx, c, "/public/contracts", false, options)
+	return validatePlatformResult(response, err, validContracts(response.Result), "invalid contracts result")
 }
 
 // PublicContract looks up one published contract by its registry key without credentials.
 func (c *Client) PublicContract(ctx context.Context, key string, options ...api.RequestOptions) (api.Response[ContractResult], error) {
-	return read[ContractResult](ctx, c, "/public/contracts/"+url.PathEscape(key), false, options)
+	response, err := read[ContractResult](ctx, c, "/public/contracts/"+url.PathEscape(key), false, options)
+	return validatePlatformResult(response, err, validContract(response.Result.Contract), "invalid contract result")
 }
 
 // PublicSchemas lists the published JSON Schema documents without credentials.
 func (c *Client) PublicSchemas(ctx context.Context, options ...api.RequestOptions) (api.Response[SchemasResult], error) {
-	return read[SchemasResult](ctx, c, "/public/schemas", false, options)
+	response, err := read[SchemasResult](ctx, c, "/public/schemas", false, options)
+	return validatePlatformResult(response, err, validSchemas(response.Result), "invalid schemas result")
 }
 
 // PublicSchema retrieves one published JSON Schema document without credentials.
 func (c *Client) PublicSchema(ctx context.Context, key string, options ...api.RequestOptions) (api.Response[SchemaResult], error) {
-	return read[SchemaResult](ctx, c, "/public/schemas/"+url.PathEscape(key), false, options)
+	response, err := read[SchemaResult](ctx, c, "/public/schemas/"+url.PathEscape(key), false, options)
+	return validatePlatformResult(response, err, isJSONObject(response.Result.Schema), "invalid schema result")
 }
 
 // Contracts lists contracts through the signed platform endpoint.
 func (c *Client) Contracts(ctx context.Context, options ...api.RequestOptions) (api.Response[ContractsResult], error) {
-	return read[ContractsResult](ctx, c, "/private/contracts", true, options)
+	response, err := read[ContractsResult](ctx, c, "/private/contracts", true, options)
+	return validatePlatformResult(response, err, validContracts(response.Result), "invalid contracts result")
 }
 
 // Contract reads one contract by its registry key through the signed endpoint.
 func (c *Client) Contract(ctx context.Context, key string, options ...api.RequestOptions) (api.Response[ContractResult], error) {
-	return read[ContractResult](ctx, c, "/private/contracts/"+url.PathEscape(key), true, options)
+	response, err := read[ContractResult](ctx, c, "/private/contracts/"+url.PathEscape(key), true, options)
+	return validatePlatformResult(response, err, validContract(response.Result.Contract), "invalid contract result")
 }
 
 // Schemas lists JSON Schema documents through the signed platform endpoint.
 func (c *Client) Schemas(ctx context.Context, options ...api.RequestOptions) (api.Response[SchemasResult], error) {
-	return read[SchemasResult](ctx, c, "/private/schemas", true, options)
+	response, err := read[SchemasResult](ctx, c, "/private/schemas", true, options)
+	return validatePlatformResult(response, err, validSchemas(response.Result), "invalid schemas result")
 }
 
 // Schema retrieves one JSON Schema document through the signed endpoint.
 func (c *Client) Schema(ctx context.Context, key string, options ...api.RequestOptions) (api.Response[SchemaResult], error) {
-	return read[SchemaResult](ctx, c, "/private/schemas/"+url.PathEscape(key), true, options)
+	response, err := read[SchemaResult](ctx, c, "/private/schemas/"+url.PathEscape(key), true, options)
+	return validatePlatformResult(response, err, isJSONObject(response.Result.Schema), "invalid schema result")
+}
+
+// validContracts accepts an empty registry but rejects malformed published entries.
+func validContracts(result ContractsResult) bool {
+	if result.Contracts == nil {
+		return false
+	}
+	for _, contract := range result.Contracts {
+		if !validContract(contract) {
+			return false
+		}
+	}
+	return true
+}
+
+// validContract checks the stable identity and metadata emitted by the registry.
+// Header and schema lists can be empty, but the registry always includes them.
+func validContract(contract ContractVersion) bool {
+	return contract.Key != "" && contract.Version != "" && contract.Title != "" &&
+		contract.Status != "" && contract.Stability != "" && contract.Description != "" &&
+		contract.Headers != nil && contract.Schemas != nil
+}
+
+// validSchemas accepts an empty catalog but requires complete registry entries.
+func validSchemas(result SchemasResult) bool {
+	if result.Schemas == nil {
+		return false
+	}
+	for _, schema := range result.Schemas {
+		if schema.Key == "" || schema.Title == "" || schema.Version == "" ||
+			schema.Contract == "" || schema.ContentType == "" || schema.Endpoint == "" {
+			return false
+		}
+	}
+	return true
+}
+
+// isJSONObject accepts any JSON Schema object, including an empty document.
+// Unknown schema keywords remain available in the original raw bytes.
+func isJSONObject(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	return len(trimmed) > 0 && trimmed[0] == '{' && json.Valid(trimmed)
+}
+
+// validatePlatformResult gives malformed successful results a protocol error
+// while preserving the HTTP metadata needed to diagnose the upstream response.
+func validatePlatformResult[T any](response api.Response[T], err error, valid bool, reason string) (api.Response[T], error) {
+	if err != nil {
+		return response, err
+	}
+	if !valid {
+		return api.Response[T]{}, &api.ProtocolError{Reason: reason, Metadata: response.Metadata}
+	}
+	return response, nil
 }

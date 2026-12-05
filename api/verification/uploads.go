@@ -55,22 +55,25 @@ type UploadIntentResult struct {
 
 // CreateUploadIntent opens an upload under the current client's verification policy.
 func (c *Client) CreateUploadIntent(ctx context.Context, input UploadIntentRequest, options ...api.RequestOptions) (api.Response[UploadIntentResult], error) {
-	return submit[UploadIntentResult](ctx, c, "/private/files/upload-intents", input, options)
+	response, err := submit[UploadIntentResult](ctx, c, "/private/files/upload-intents", input, options)
+	return validateUploadIntentResult(response, err)
 }
 
 // UploadIntent reads an owned upload by its public UUID.
 func (c *Client) UploadIntent(ctx context.Context, intent string, options ...api.RequestOptions) (api.Response[UploadIntentResult], error) {
-	return read[UploadIntentResult](ctx, c, "/private/files/upload-intents/"+url.PathEscape(intent), nil, options)
+	response, err := read[UploadIntentResult](ctx, c, "/private/files/upload-intents/"+url.PathEscape(intent), nil, options)
+	return validateUploadIntentResult(response, err)
 }
 
 // CommitUploadIntent uploads one file into an existing pending intent. The
 // transport signs the file bytes and sends them as the file multipart part.
 func (c *Client) CommitUploadIntent(ctx context.Context, intent string, file api.Upload, options ...api.RequestOptions) (api.Response[UploadIntentResult], error) {
-	return httpclient.Do[UploadIntentResult](ctx, c.executor, httpclient.Request{
+	response, err := httpclient.Do[UploadIntentResult](ctx, c.executor, httpclient.Request{
 		Method:  http.MethodPost,
 		Path:    "/private/files/upload-intents/" + url.PathEscape(intent) + "/commit",
 		Signed:  true,
 		File:    &file,
 		Options: api.ResolveOptions(options...),
 	})
+	return validateUploadIntentResult(response, err)
 }
