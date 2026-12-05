@@ -3,6 +3,8 @@ package platform
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"net/http"
 
 	"github.com/iexexchanger/exchanger-sdk-go/api"
@@ -12,6 +14,12 @@ import (
 // Client reads platform information from an iEXExchanger installation.
 type Client struct {
 	executor *httpclient.Executor
+}
+
+// Format writes a constant diagnostic for verbs delegated by fmt, preventing
+// traversal of the executor and disclosure of API credentials.
+func (Client) Format(state fmt.State, _ rune) {
+	_, _ = io.WriteString(state, "exchanger platform client")
 }
 
 // New connects the platform operations to the SDK's internal HTTP executor.

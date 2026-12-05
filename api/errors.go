@@ -4,15 +4,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"strconv"
-	"strings"
 )
 
 // ErrMissingCredentials is returned before a private request can be sent without credentials.
 var ErrMissingCredentials = errors.New("exchanger: private operations require a bearer token and HMAC secret")
 
-// APIError reports a rejected operation with a stable API code. Message is the
-// server's localized explanation and Details holds its optional JSON context.
+// APIError reports a rejected operation with a stable API code. Code, Message,
+// Details, and Metadata retain the server's original values for explicit
+// application handling. Routine formatting and JSON diagnostics omit them
+// because a server can echo credentials or customer data in those fields.
 type APIError struct {
 	Code     string
 	Message  string
@@ -20,35 +23,41 @@ type APIError struct {
 	Metadata Metadata
 }
 
-// Error returns a bounded, single-line diagnostic with the API code and HTTP
-// status. Code and Message remain unchanged for application error handling.
-func (e *APIError) Error() string {
-	return fmt.Sprintf("exchanger: API error %s (HTTP %d)", safeDiagnosticCode(e.Code), e.Metadata.HTTPStatus)
+// Error returns a fixed diagnostic and the numeric HTTP status without any
+// server-supplied text. Inspect Code and Message explicitly when needed.
+func (e APIError) Error() string {
+	return fmt.Sprintf("exchanger: API request failed (HTTP %d)", e.Metadata.HTTPStatus)
 }
 
-const maxDiagnosticCodeRunes = 128
-
-// safeDiagnosticCode escapes control characters and limits work on a server
-// supplied code before it can be interpolated into a line-oriented log.
-func safeDiagnosticCode(code string) string {
-	var prefix strings.Builder
-	runes := 0
-	truncated := false
-	for _, current := range code {
-		if runes == maxDiagnosticCodeRunes {
-			truncated = true
-			break
-		}
-		prefix.WriteRune(current)
-		runes++
+// Format prevents delegated fmt verbs from reflecting over raw server fields.
+func (e APIError) Format(state fmt.State, verb rune) {
+	diagnostic := e.Error()
+	if verb == 'q' {
+		diagnostic = strconv.Quote(diagnostic)
 	}
+	_, _ = io.WriteString(state, diagnostic)
+}
 
-	quoted := strconv.Quote(prefix.String())
-	printable := quoted[1 : len(quoted)-1]
-	if truncated {
-		printable += "..."
-	}
-	return printable
+// LogValue provides a fixed value for structured logs that receive the error
+// as an attribute rather than calling Error directly.
+func (e APIError) LogValue() slog.Value {
+	return slog.StringValue(e.Error())
+}
+
+// MarshalJSON serializes a diagnostic receipt without server-provided text or
+// metadata payloads. Use the exported fields explicitly for application logic.
+func (e APIError) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		HTTPStatus int    `json:"http_status"`
+		Code       string `json:"code"`
+		Message    string `json:"message"`
+		Details    string `json:"details"`
+	}{
+		HTTPStatus: e.Metadata.HTTPStatus,
+		Code:       "[redacted]",
+		Message:    "[redacted]",
+		Details:    "[redacted]",
+	})
 }
 
 // ProtocolError reports an HTTP response that does not match the API contract.

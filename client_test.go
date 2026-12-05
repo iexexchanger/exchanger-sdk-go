@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -308,6 +310,83 @@ func TestConfigDiagnosticsRedactCredentials(t *testing.T) {
 		if strings.Contains(output, token) || strings.Contains(output, secret) {
 			t.Errorf("configuration diagnostic repeated an embedded credential: %s", output)
 		}
+	}
+}
+
+// TestConfigDiagnosticsHideEncodedCallerStrings verifies that fmt never falls
+// back to reflection and that origin, locale, and transport diagnostics cannot
+// repeat even reversibly encoded credentials from an invalid configuration.
+func TestConfigDiagnosticsHideEncodedCallerStrings(t *testing.T) {
+	const token = "42|synthetic-config-token-never-log"
+	const secret = "synthetic-config-secret-never-log"
+	encodedToken := url.QueryEscape(token)
+	hexSecret := hex.EncodeToString([]byte(secret))
+	base64Token := base64.StdEncoding.EncodeToString([]byte(token))
+	base64Secret := base64.StdEncoding.EncodeToString([]byte(secret))
+	origin := "https://" + encodedToken + ".example.test/" + hexSecret
+	locale := base64Token + "." + base64Secret
+	config := exchanger.Config{
+		Origin: origin, Locale: locale, BearerToken: token, HMACSecret: secret,
+		MaxResponseBytes: 4096, MaxRequestBytes: 2048, Transport: http.DefaultTransport,
+	}
+
+	valueJSON, err := json.Marshal(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pointerJSON, err := json.Marshal(&config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nestedJSON, err := json.Marshal(struct{ Config exchanger.Config }{Config: config})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logOutput bytes.Buffer
+	slog.New(slog.NewJSONHandler(&logOutput, nil)).Info("configuration", "value", config, "pointer", &config)
+
+	outputs := map[string]string{
+		"String":        config.String(),
+		"GoString":      config.GoString(),
+		"fmt value":     fmt.Sprintf("%v", config),
+		"fmt fields":    fmt.Sprintf("%+v", config),
+		"fmt Go":        fmt.Sprintf("%#v", config),
+		"fmt decimal":   fmt.Sprintf("%d", config),
+		"fmt float":     fmt.Sprintf("%f", config),
+		"fmt boolean":   fmt.Sprintf("%t", config),
+		"fmt string":    fmt.Sprintf("%s", config),
+		"fmt quote":     fmt.Sprintf("%q", config),
+		"fmt hex":       fmt.Sprintf("%x", config),
+		"fmt pointer":   fmt.Sprintf("%d", &config),
+		"fmt nested":    fmt.Sprintf("%d", struct{ Config exchanger.Config }{Config: config}),
+		"fmt nested Go": fmt.Sprintf("%#v", struct{ Config exchanger.Config }{Config: config}),
+		"slog JSON":     logOutput.String(),
+		"JSON value":    string(valueJSON),
+		"JSON pointer":  string(pointerJSON),
+		"JSON nested":   string(nestedJSON),
+	}
+	for name, output := range outputs {
+		if !strings.Contains(output, "[redacted]") || strings.Contains(output, origin) ||
+			strings.Contains(output, locale) || strings.Contains(output, token) || strings.Contains(output, secret) ||
+			strings.Contains(output, encodedToken) || strings.Contains(output, hexSecret) ||
+			strings.Contains(output, base64Token) || strings.Contains(output, base64Secret) {
+			t.Errorf("%s exposed a caller string or omitted redaction: %s", name, output)
+		}
+	}
+	// fmt handles %p on pointers before calling Formatter. The resulting
+	// address is safe, although an invalid %p on a struct value is a Go fmt
+	// limitation and can reflect its public fields.
+	pointerAddress := fmt.Sprintf("%p", &config)
+	if strings.Contains(pointerAddress, token) || strings.Contains(pointerAddress, secret) ||
+		strings.Contains(pointerAddress, origin) || strings.Contains(pointerAddress, locale) {
+		t.Fatalf("pointer address exposed configuration data: %s", pointerAddress)
+	}
+	if config.Origin != origin || config.Locale != locale || config.BearerToken != token || config.HMACSecret != secret {
+		t.Fatal("diagnostic formatting changed the configuration used for requests")
+	}
+	if !strings.Contains(config.String(), "MaxResponseBytes:4096") ||
+		!strings.Contains(config.String(), "MaxRequestBytes:2048") {
+		t.Fatal("safe numeric configuration was lost from diagnostics")
 	}
 }
 

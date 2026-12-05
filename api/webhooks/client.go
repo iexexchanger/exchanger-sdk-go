@@ -5,6 +5,8 @@ package webhooks
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 
@@ -17,6 +19,12 @@ const collectionPath = "/private/webhooks"
 // Client exposes the private webhook management API.
 type Client struct {
 	executor *httpclient.Executor
+}
+
+// Format keeps diagnostic formatting from traversing the executor and its
+// credentials when callers use a verb unsupported by the client type.
+func (Client) Format(state fmt.State, _ rune) {
+	_, _ = io.WriteString(state, "exchanger webhook client")
 }
 
 // New wires webhook operations to the shared transport. Use the root SDK client

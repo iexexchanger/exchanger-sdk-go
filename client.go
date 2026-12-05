@@ -2,6 +2,8 @@ package exchanger
 
 import (
 	"errors"
+	"fmt"
+	"io"
 	"math"
 
 	"github.com/iexexchanger/exchanger-sdk-go/api/account"
@@ -23,6 +25,12 @@ type Client struct {
 	account      *account.Client
 	partner      *partner.Client
 	webhooks     *webhooks.Client
+}
+
+// Format writes a constant diagnostic so formatting a client never traverses
+// service executors that hold reusable API credentials.
+func (Client) Format(state fmt.State, _ rune) {
+	_, _ = io.WriteString(state, "exchanger client")
 }
 
 // New validates config and constructs a client. A malformed origin, partial

@@ -3,6 +3,8 @@ package partner
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"net/http"
 
 	"github.com/iexexchanger/exchanger-sdk-go/api"
@@ -12,6 +14,12 @@ import (
 // Client operates on the referral program and payouts of the current API client.
 type Client struct {
 	executor *httpclient.Executor
+}
+
+// Format writes a constant diagnostic for verbs delegated by fmt, preventing
+// traversal of the executor and disclosure of API credentials.
+func (Client) Format(state fmt.State, _ rune) {
+	_, _ = io.WriteString(state, "exchanger partner client")
 }
 
 // New connects partner operations to the SDK's internal HTTP executor.

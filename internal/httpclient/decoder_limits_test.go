@@ -41,7 +41,7 @@ func TestResponseTokenLimitRunsBeforeTypedDecoding(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	config := executor.config
+	config := *executor.config
 	config.MaxResponseTokens = exactTokens - 1
 	limited := New(config)
 	decodedProbeCalls.Store(0)
@@ -103,7 +103,7 @@ func TestResponseTokenLimitKeepsWireSizeBound(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	config := executor.config
+	config := *executor.config
 	config.MaxResponseBytes = 512
 	config.Timeout = time.Second
 	limited := New(config)

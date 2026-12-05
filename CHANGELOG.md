@@ -8,10 +8,12 @@
 - Bounded query parameter count and encoded size before URL escaping, sorting, or joining; each limit can be configured for larger installations.
 - Avoided copying long query paths for omitted branches and bounded cumulative query traversal work.
 - Redacted one-time webhook signing secrets from endpoint formatting, structured logs, and JSON; secret receipts omit raw result JSON while retaining explicit secret access.
+- Closed incompatible numeric and string `fmt` verb leaks for configuration, webhook endpoints, and webhook verifiers; configuration diagnostics also omit origin, locale, and transport to avoid exposing encoded credentials.
+- Protected root, service, and internal HTTP client diagnostics from recursively formatting stored API credentials.
 - Bounded multipart uploads before request buffering and signing, with a configurable 64 MiB default that accommodates route-field files.
 - Bounded raw and typed JSON requests before copying or encoding; order recovery JSON uses the same default limit with an explicit larger-limit option.
 - Removed sensitive query values from retained HTTP transport errors while preserving their underlying cause for error matching.
-- Escaped and bounded server error codes in `APIError.Error()` so malformed codes cannot inject log lines; raw codes remain available for application handling.
+- Removed server-supplied code, message, and details from routine `APIError` formatting, structured logs, and JSON diagnostics; raw fields remain available for explicit application handling.
 - Rejected null success results and incomplete order or payout write receipts as protocol errors with HTTP metadata.
 - Rejected incomplete order, quote, route, and payment reads so malformed success envelopes cannot masquerade as usable results.
 - Checked partner payout methods, previews, payouts, statistics, and account profile identity or money fields before returning successful reads.

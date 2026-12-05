@@ -4,6 +4,10 @@ package httpclient
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -14,7 +18,8 @@ import (
 	"github.com/iexexchanger/exchanger-sdk-go/api"
 )
 
-// Config contains the validated settings used by the HTTP executor.
+// Config contains the validated settings used by the HTTP executor. Its
+// diagnostic formatting and serialization intentionally omit all values.
 type Config struct {
 	Origin            url.URL
 	Token             string
@@ -30,12 +35,40 @@ type Config struct {
 	MaxQueryBytes     int64
 }
 
+const redactedExecutorConfig = "exchanger HTTP configuration"
+const redactedExecutor = "exchanger HTTP executor"
+
+// Format prevents any supported formatting verb from traversing the internal
+// configuration and exposing credentials, origin data, or transport state.
+func (Config) Format(state fmt.State, _ rune) {
+	_, _ = io.WriteString(state, redactedExecutorConfig)
+}
+
+// LogValue keeps structured diagnostics from serializing credential fields.
+func (Config) LogValue() slog.Value {
+	return slog.StringValue(redactedExecutorConfig)
+}
+
+// MarshalJSON omits credentials and transport details from diagnostics. The
+// internal configuration is intentionally not a persistence format.
+func (Config) MarshalJSON() ([]byte, error) {
+	return json.Marshal(redactedExecutorConfig)
+}
+
 // Executor sends requests to one origin and decodes the common API envelope.
 // Its configuration is immutable after construction.
 type Executor struct {
-	config        Config
+	// A pointer prevents fmt's invalid-verb fallback on an enclosing struct
+	// from recursively printing the credential-bearing configuration value.
+	config        *Config
 	publicClient  *http.Client
 	privateClient *http.Client
+}
+
+// Format prevents formatting from descending into the executor's credential
+// copy and caller-provided transport under incompatible fmt verbs.
+func (Executor) Format(state fmt.State, _ rune) {
+	_, _ = io.WriteString(state, redactedExecutor)
 }
 
 // New constructs an executor with bounded response and query defaults. Its
@@ -77,7 +110,7 @@ func New(config Config) *Executor {
 	}
 
 	return &Executor{
-		config:        config,
+		config:        &config,
 		publicClient:  newHTTPClient(config.Timeout, publicTransport),
 		privateClient: newHTTPClient(config.Timeout, privateTransport),
 	}

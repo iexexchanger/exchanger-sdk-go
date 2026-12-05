@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -63,7 +64,9 @@ type ResourceReference struct {
 // Verifier authenticates webhook deliveries independently of REST credentials.
 // A verifier can be shared safely across concurrent handlers.
 type Verifier struct {
-	secret           string
+	// fmt handles %p before Formatter, so a copied value must not contain
+	// the signing secret as a directly printable string field.
+	secret           *string
 	toleranceSeconds int64
 	maxBodyBytes     int
 }
@@ -91,7 +94,8 @@ func NewVerifierWithBodyLimit(secret string, maxBodyBytes int, tolerance ...time
 		window = int64(tolerance[0] / time.Second)
 	}
 
-	return &Verifier{secret: secret, toleranceSeconds: window, maxBodyBytes: maxBodyBytes}, nil
+	storedSecret := secret
+	return &Verifier{secret: &storedSecret, toleranceSeconds: window, maxBodyBytes: maxBodyBytes}, nil
 }
 
 // String formats the verifier without exposing its endpoint secret.
@@ -102,6 +106,12 @@ func (v Verifier) String() string {
 // GoString redacts the endpoint secret when the verifier is formatted with %#v.
 func (v Verifier) GoString() string {
 	return v.String()
+}
+
+// Format writes a secret-free diagnostic for fmt verbs delegated to custom
+// formatters. The pointer-held secret also keeps fmt's special %p safe.
+func (v Verifier) Format(state fmt.State, verb rune) {
+	formatSecretSafe(state, verb, v.String())
 }
 
 // Verify checks the incoming headers and exact HTTP body. The timestamp window
@@ -121,7 +131,7 @@ func (v *Verifier) VerifyAt(headers http.Header, rawBody []byte, now time.Time) 
 
 	signed, ok := collectSignedHeaders(headers)
 	nowSeconds := now.Unix()
-	if !ok || v.secret == "" || nowSeconds < 0 || nowSeconds > maxSafeInteger ||
+	if !ok || v.secret == nil || *v.secret == "" || nowSeconds < 0 || nowSeconds > maxSafeInteger ||
 		signed.timestampValue < nowSeconds-v.toleranceSeconds ||
 		signed.timestampValue > nowSeconds+v.toleranceSeconds {
 		return Notification{}, ErrInvalidNotification
@@ -132,7 +142,7 @@ func (v *Verifier) VerifyAt(headers http.Header, rawBody []byte, now time.Time) 
 		"webhook-v2", signed.id, signed.eventType, signed.timestamp,
 		signed.attempt, signed.nonce, hex.EncodeToString(digest[:]),
 	}, "\n")
-	mac := hmac.New(sha256.New, []byte(v.secret))
+	mac := hmac.New(sha256.New, []byte(*v.secret))
 	mac.Write([]byte(text))
 	expected := "sha256=" + hex.EncodeToString(mac.Sum(nil))
 	if !hmac.Equal([]byte(expected), []byte(signed.signature)) || !utf8.Valid(rawBody) {

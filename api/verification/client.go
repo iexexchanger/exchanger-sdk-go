@@ -3,6 +3,8 @@ package verification
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"net/http"
 
 	"github.com/iexexchanger/exchanger-sdk-go/api"
@@ -12,6 +14,12 @@ import (
 // Client reads verification requirements and submits data for the current integration.
 type Client struct {
 	executor *httpclient.Executor
+}
+
+// Format keeps diagnostic formatting from traversing the executor and its
+// credentials when callers use a verb unsupported by the client type.
+func (Client) Format(state fmt.State, _ rune) {
+	_, _ = io.WriteString(state, "exchanger verification client")
 }
 
 // New connects verification operations to the SDK's internal HTTP executor.

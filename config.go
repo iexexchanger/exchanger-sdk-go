@@ -56,17 +56,29 @@ type Config struct {
 	Transport http.RoundTripper
 }
 
-// String formats configuration without disclosing reusable API credentials.
-// Logging credential fields individually remains the caller's responsibility.
+// String formats configuration without disclosing any caller-supplied string.
+// Origin and Locale are hidden because they can contain encoded credentials
+// before validation. Logging exported fields individually remains unsafe.
 func (config Config) String() string {
 	return fmt.Sprintf(
-		"exchanger.Config{Origin:%q, BearerToken:[redacted], HMACSecret:[redacted], "+
-			"Locale:%q, Timeout:%s, MaxResponseBytes:%d, MaxResponseTokens:%d, MaxUploadBytes:%d, MaxRequestBytes:%d, "+
-			"MaxQueryPairs:%d, MaxQueryBytes:%d, AllowInsecureLoopback:%t, Transport:%T}",
-		config.safeField(config.Origin), config.safeField(config.Locale), config.Timeout,
+		"exchanger.Config{Origin:[redacted], BearerToken:[redacted], HMACSecret:[redacted], "+
+			"Locale:[redacted], Timeout:%s, MaxResponseBytes:%d, MaxResponseTokens:%d, MaxUploadBytes:%d, MaxRequestBytes:%d, "+
+			"MaxQueryPairs:%d, MaxQueryBytes:%d, AllowInsecureLoopback:%t, Transport:[redacted]}",
+		config.Timeout,
 		config.MaxResponseBytes, config.MaxResponseTokens, config.MaxUploadBytes, config.MaxRequestBytes, config.MaxQueryPairs,
-		config.MaxQueryBytes, config.AllowInsecureLoopback, config.Transport,
+		config.MaxQueryBytes, config.AllowInsecureLoopback,
 	)
+}
+
+// Format prevents verbs delegated to custom formatters from reflecting over
+// credential fields. Go handles invalid %p on a value and invalid %w earlier;
+// callers must avoid those formats for Config.
+func (config Config) Format(state fmt.State, verb rune) {
+	if verb == 'q' {
+		_, _ = fmt.Fprintf(state, "%q", config.String())
+		return
+	}
+	_, _ = fmt.Fprint(state, config.String())
 }
 
 // GoString keeps Go-syntax diagnostic formatting from exposing the credentials.
@@ -80,9 +92,9 @@ func (config Config) LogValue() slog.Value {
 	return slog.StringValue(config.String())
 }
 
-// MarshalJSON serializes only safe configuration values. Credential fields are
-// always redacted, so JSON diagnostics cannot become a reusable credential
-// source. Load actual credentials from a secret store when reconstructing Config.
+// MarshalJSON serializes only safe configuration values. All caller-supplied
+// strings are redacted because Origin and Locale can contain encoded secrets.
+// Load actual credentials from a secret store when reconstructing Config.
 func (config Config) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
 		Origin                string        `json:"Origin"`
@@ -99,10 +111,10 @@ func (config Config) MarshalJSON() ([]byte, error) {
 		AllowInsecureLoopback bool          `json:"AllowInsecureLoopback"`
 		Transport             string        `json:"Transport"`
 	}{
-		Origin:                config.safeField(config.Origin),
+		Origin:                redactedCredential,
 		BearerToken:           redactedCredential,
 		HMACSecret:            redactedCredential,
-		Locale:                config.safeField(config.Locale),
+		Locale:                redactedCredential,
 		Timeout:               config.Timeout,
 		MaxResponseBytes:      config.MaxResponseBytes,
 		MaxResponseTokens:     config.MaxResponseTokens,
@@ -111,20 +123,8 @@ func (config Config) MarshalJSON() ([]byte, error) {
 		MaxQueryPairs:         config.MaxQueryPairs,
 		MaxQueryBytes:         config.MaxQueryBytes,
 		AllowInsecureLoopback: config.AllowInsecureLoopback,
-		Transport:             fmt.Sprintf("%T", config.Transport),
+		Transport:             redactedCredential,
 	})
-}
-
-// safeField also protects public fields when a caller accidentally embeds a
-// credential in an origin or locale before Config is validated.
-func (config Config) safeField(value string) string {
-	if config.BearerToken != "" && strings.Contains(value, config.BearerToken) {
-		return redactedCredential
-	}
-	if config.HMACSecret != "" && strings.Contains(value, config.HMACSecret) {
-		return redactedCredential
-	}
-	return value
 }
 
 // parseOrigin validates the installation authority before credentials are used.

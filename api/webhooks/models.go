@@ -2,7 +2,10 @@ package webhooks
 
 import (
 	"encoding/json"
+	"fmt"
+	"io"
 	"log/slog"
+	"strconv"
 )
 
 // Endpoint identifies a webhook subscription, its configuration and delivery summary.
@@ -65,6 +68,21 @@ func (endpoint Endpoint) GoString() string {
 // LogValue redacts the signing secret in standard structured logs.
 func (endpoint Endpoint) LogValue() slog.Value {
 	return slog.StringValue(endpoint.String())
+}
+
+// Format writes only the redacted endpoint for fmt verbs delegated to custom
+// formatters. Secret is a pointer, so fmt's special %p handling cannot print it.
+func (endpoint Endpoint) Format(state fmt.State, verb rune) {
+	formatSecretSafe(state, verb, endpoint.String())
+}
+
+// formatSecretSafe writes a redacted diagnostic without formatting the original
+// secret-bearing value again. The quoted verb keeps its usual string meaning.
+func formatSecretSafe(state fmt.State, verb rune, diagnostic string) {
+	if verb == 'q' {
+		diagnostic = strconv.Quote(diagnostic)
+	}
+	_, _ = io.WriteString(state, diagnostic)
 }
 
 // CreateRequest describes a destination and the events it receives. A supplied
