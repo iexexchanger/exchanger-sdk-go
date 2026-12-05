@@ -2,7 +2,10 @@ package httpclient
 
 import (
 	"bytes"
+	"compress/flate"
+	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -13,6 +16,7 @@ import (
 
 const defaultMaxResponseBytes int64 = 16 << 20
 const defaultMaxResponseTokens int64 = 100_000
+const responseSizeLimitReason = "API response exceeds the size limit"
 
 // envelope holds the common v3 response fields until a result type is selected.
 type envelope struct {
@@ -36,12 +40,9 @@ type errorPayload struct {
 func decode[T any](response *http.Response, maxResponseBytes, maxResponseTokens, maxResponseArrayItems, maxResultItems int64) (api.Response[T], error) {
 	var result api.Response[T]
 	metadata := headerMetadata(response)
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
+	body, err := readBoundedResponseBody(response, maxResponseBytes, metadata)
 	if err != nil {
-		return result, &api.TransportError{Err: err, Metadata: metadata}
-	}
-	if int64(len(body)) > maxResponseBytes {
-		return result, &api.ProtocolError{Reason: "API response exceeds the size limit", Metadata: metadata}
+		return result, err
 	}
 	if !withinJSONTokenLimit(body, maxResponseTokens) {
 		return result, &api.ProtocolError{Reason: "API response exceeds the complexity limit", Metadata: metadata}
@@ -89,6 +90,68 @@ func decode[T any](response *http.Response, maxResponseBytes, maxResponseTokens,
 	default:
 		return result, &api.ProtocolError{Reason: "unexpected API response state or HTTP status", Metadata: metadata}
 	}
+}
+
+// readBoundedResponseBody limits both compressed wire bytes and decoded JSON
+// bytes. The SDK's own transports leave gzip untouched; a caller-provided
+// transport that already decoded a response must enforce its own wire limit.
+func readBoundedResponseBody(response *http.Response, maxResponseBytes int64, metadata api.Metadata) ([]byte, error) {
+	var reader io.Reader = response.Body
+	var compressed *io.LimitedReader
+
+	if !response.Uncompressed {
+		encodings := response.Header.Values("Content-Encoding")
+		if len(encodings) > 1 {
+			return nil, &api.ProtocolError{Reason: "unsupported API response encoding", Metadata: metadata}
+		}
+		if len(encodings) == 1 {
+			switch strings.ToLower(strings.TrimSpace(encodings[0])) {
+			case "", "identity":
+			case "gzip":
+				// A multistream gzip reader consumes concatenated members, including
+				// members that emit no JSON bytes. Limit its input independently.
+				compressed = &io.LimitedReader{R: response.Body, N: maxResponseBytes + 1}
+				gzipReader, err := gzip.NewReader(compressed)
+				if compressed.N == 0 {
+					return nil, &api.ProtocolError{Reason: responseSizeLimitReason, Metadata: metadata}
+				}
+				if err != nil {
+					return nil, gzipResponseReadError(err, metadata)
+				}
+				defer gzipReader.Close()
+				reader = gzipReader
+			default:
+				return nil, &api.ProtocolError{Reason: "unsupported API response encoding", Metadata: metadata}
+			}
+		}
+	}
+
+	body, err := io.ReadAll(io.LimitReader(reader, maxResponseBytes+1))
+	if compressed != nil && compressed.N == 0 {
+		return nil, &api.ProtocolError{Reason: responseSizeLimitReason, Metadata: metadata}
+	}
+	if int64(len(body)) > maxResponseBytes {
+		return nil, &api.ProtocolError{Reason: responseSizeLimitReason, Metadata: metadata}
+	}
+	if err != nil {
+		if compressed != nil {
+			return nil, gzipResponseReadError(err, metadata)
+		}
+		return nil, &api.TransportError{Err: err, Metadata: metadata}
+	}
+	return body, nil
+}
+
+// gzipResponseReadError distinguishes invalid compressed response bytes from
+// errors returned by the underlying transport during a response body read.
+func gzipResponseReadError(err error, metadata api.Metadata) error {
+	var corruptInput flate.CorruptInputError
+	if errors.Is(err, gzip.ErrHeader) || errors.Is(err, gzip.ErrChecksum) ||
+		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.As(err, &corruptInput) {
+		return &api.ProtocolError{Reason: "invalid API response compression", Metadata: metadata}
+	}
+	return &api.TransportError{Err: err, Metadata: metadata}
 }
 
 // withinJSONTokenLimit counts collection nodes, object keys, and scalar values

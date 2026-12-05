@@ -28,9 +28,9 @@ type Config struct {
 	Locale string
 	// Timeout limits each request, including reading its response. Zero uses 30 seconds.
 	Timeout time.Duration
-	// MaxResponseBytes limits the HTTP response body before JSON decoding. Zero
-	// uses 16 MiB; choose a larger value when an installation returns a larger
-	// catalog, or a smaller value when the application has a tighter memory budget.
+	// MaxResponseBytes limits both compressed wire bytes and decoded response
+	// bytes before JSON decoding. Zero uses 16 MiB; raise it when an installation
+	// returns a larger catalog or a compressed body larger than this limit.
 	MaxResponseBytes int64
 	// MaxResponseTokens limits JSON collection nodes, keys, and values before
 	// any typed response is decoded. Zero uses 100,000 tokens.
@@ -57,6 +57,8 @@ type Config struct {
 	// Transport optionally replaces the default HTTP transport. It must be safe
 	// for concurrent use and preserve the signed request on the configured origin.
 	// It must avoid replaying requests after they may have reached that origin.
+	// A transport that decompresses responses itself must enforce a compressed
+	// wire-byte limit because the SDK can then see only decoded bytes.
 	Transport http.RoundTripper
 }
 

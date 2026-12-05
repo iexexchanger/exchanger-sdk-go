@@ -128,6 +128,7 @@ func defaultTransport() *http.Transport {
 		Proxy:                 http.ProxyFromEnvironment,
 		DialContext:           dialer.DialContext,
 		ForceAttemptHTTP2:     true,
+		DisableCompression:    true,
 		MaxIdleConns:          100,
 		IdleConnTimeout:       90 * time.Second,
 		TLSHandshakeTimeout:   10 * time.Second,
@@ -324,6 +325,9 @@ func setRequestHeaders(request *http.Request, defaultLocale string, options api.
 	}
 
 	request.Header.Set("Accept", "application/json")
+	// Keep gzip negotiation explicit so the SDK can bound the wire bytes
+	// before decompressing either public or signed responses.
+	request.Header.Set("Accept-Encoding", "gzip")
 	if locale != "" {
 		request.Header.Set("X-Locale", locale)
 	}
