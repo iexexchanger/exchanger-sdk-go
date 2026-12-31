@@ -6,12 +6,12 @@ Build a checkout or a partner integration with Public API v3. The Go client cove
 
 ## Install
 
-This checkout targets **OpenAPI 5.0.0** at `/api/v3`. To try the changes before release, run the [examples from this checkout](examples/README.md) against a server with the same contract. The installation command below selects the published release. Check the [changelog](CHANGELOG.md) for differences.
+**Version 0.3.0 requires a server that implements the OpenAPI 5.0.0 contract at `/api/v3`.** If you are upgrading from 0.2.x, review the [breaking changes](CHANGELOG.md#breaking-changes) before switching clients.
 
 The module uses the standard library and requires Go 1.26 or later.
 
 ```sh
-go get github.com/iexexchanger/exchanger-sdk-go
+go get github.com/iexexchanger/exchanger-sdk-go@v0.3.0
 ```
 
 ## Check your connection

@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## v0.3.0 — 2026-12-31
+
+This release covers all 73 operations in OpenAPI 5.0.0. The base path remains `/api/v3`. Upgrade the server and client together.
+
+Use a distinct idempotency key for each new order, receipt or payout. When retrying the same operation, reuse its key and original request bytes. See [Recover a write after a timeout](docs/workflows.md#recover-a-write-after-a-timeout).
 
 ### Breaking changes
 
