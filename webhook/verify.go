@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/iexexchanger/exchanger-sdk-go/internal/jsoncheck"
 )
 
 // DefaultBodyLimit bounds unauthenticated data before its digest is computed.
@@ -116,10 +118,7 @@ func (v *Verifier) VerifyAt(headers http.Header, body []byte, now time.Time) (Ev
 	return event, nil
 }
 
-var (
-	uuid      = regexp.MustCompile(`^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$`)
-	eventName = regexp.MustCompile(`^[!-~]{1,191}$`)
-)
+var eventName = regexp.MustCompile(`^[!-~]{1,191}$`)
 
 // readHeaders extracts exactly one copy of every signed field. It rejects
 // excessive header counts and byte lengths, including unrelated fields.
@@ -157,7 +156,7 @@ func readHeaders(headers http.Header) (http.Header, bool) {
 		}
 	}
 	if len(signed) != 7 || signed.Get("X-Webhook-Signature-Version") != "v2" ||
-		!uuid.MatchString(signed.Get("X-Webhook-Event-Id")) || !uuid.MatchString(signed.Get("X-Webhook-Nonce")) ||
+		!jsoncheck.UUID(signed.Get("X-Webhook-Event-Id")) || !jsoncheck.UUID(signed.Get("X-Webhook-Nonce")) ||
 		!eventName.MatchString(signed.Get("X-Webhook-Event-Type")) ||
 		strings.Contains(signed.Get("X-Webhook-Event-Type"), ",") {
 		return nil, false

@@ -1,9 +1,13 @@
 # Changelog
 
-## Unreleased
+## v0.2.1 — 2026-12-31
 
-- `UploadedFile.Name` now reads the server’s `original_name` field. `UploadedFile.Checksum` exposes the SHA-256 digest returned by `Files.Commit` and `Files.Status`.
-- The [integration guide](docs/workflows.md) explains when a payment is confirmed and how to handle concurrent requests that return HTTP 409.
+- `UploadedFile.Name` now reads `original_name` from the server. `UploadedFile.Checksum` exposes the SHA-256 digest when available.
+- Upload responses must match the requested verification purpose or reservation. A commit with a different file size or an unfinished upload now raises a protocol error.
+- Payment status rejects a confirmation flag that disagrees with its timestamp or a confirmation time without a valid date and time zone.
+- The [integration guide](docs/workflows.md) covers upload recovery, provider confirmation and how to handle HTTP 409 during concurrent writes.
+
+**Compatibility.** If you construct `UploadedFile` with positional literals, switch to named fields to accommodate `Checksum`. If you store the struct as JSON, the filename key has changed from `name` to `original_name`.
 
 ## v0.2.0 — 2026-12-31
 

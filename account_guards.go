@@ -59,10 +59,6 @@ var (
 		"currency":              record(members{"id": positiveID, "code": nonempty}),
 		"confirmation_required": flag, "calculated_at": nonempty,
 	})})
-	checkIntentResult = record(members{"upload_intent": record(members{
-		"id": positiveID, "uuid": nonempty, "purpose": nonempty, "status": nonempty,
-		"allowed_extensions": stringList, "max_bytes": integer,
-	})})
 	checkFieldResult = record(members{"file": record(members{
 		"token": nonempty, "public_id": nonempty, "name": text, "extension": text,
 		"mime_type": text, "size_bytes": integer, "expires_at": nonempty,

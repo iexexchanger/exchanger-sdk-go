@@ -40,7 +40,7 @@ func (service *Files) Begin(
 		service.session,
 		operation.FilesBegin,
 		arguments{JSON: body},
-		checkIntentResult,
+		checkNewIntent(input.Purpose),
 		options,
 	)
 }
@@ -57,7 +57,7 @@ func (service *Files) Status(ctx context.Context, intent string, options ...Opti
 		service.session,
 		operation.FilesStatus,
 		arguments{Path: map[string]string{"intent": intent}},
-		checkIntentResult,
+		checkIntentFor(intent),
 		options,
 	)
 }
@@ -69,7 +69,9 @@ func (service *Files) Status(ctx context.Context, intent string, options ...Opti
 // and expiry. The committed UUID can then be supplied with the appropriate
 // verification. Inspect the intent after a timeout before attempting another
 // upload. An expired slot or a file outside its allowed limits can prevent
-// commitment.
+// commitment. The reported size, if present, must match the uploaded bytes.
+// A recovered commit can report a consumed intent if verification already
+// claimed the file. Do not submit that identifier again.
 func (service *Files) Commit(
 	ctx context.Context,
 	intent string,
@@ -84,7 +86,7 @@ func (service *Files) Commit(
 			Path:   map[string]string{"intent": intent},
 			Upload: &file,
 		},
-		checkIntentResult,
+		checkCommitFor(intent, len(file.Data)),
 		options,
 	)
 }

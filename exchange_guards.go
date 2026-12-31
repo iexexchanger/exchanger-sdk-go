@@ -1,6 +1,10 @@
 package exchanger
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/iexexchanger/exchanger-sdk-go/internal/jsoncheck"
+)
 
 var (
 	checkDynamicField = all(
@@ -96,18 +100,34 @@ var (
 	})})
 	checkExchangeOrderPaymentStatus = record(members{
 		"order": publicOrder,
-		"payment": record(members{
+		"payment": all(record(members{
 			"checking": flag, "provider_confirmed": flag, "provider_confirmed_at": nullable(text),
 			"current_status": nullable(record(members{"key": nonempty, "value": integer, "updated_at": nullable(text)})),
 			"timeline": collection(record(members{
 				"key": nonempty, "status_value": nullable(integer), "state": nonempty, "occurred_at": nullable(text),
 			})),
 			"timeline_truncated": flag,
-		}),
+		}), checkProviderConfirmation),
 	})
 	checkReceiptResult         = record(members{"receipt": identifier})
 	checkExchangeOrderReceipts = record(members{"receipts": page(identifier), "next_after_id": nullable(positiveID)})
 )
+
+// checkProviderConfirmation ties the provider's decision to the recorded
+// acceptance event. A customer declaration or a progress entry alone cannot
+// establish settlement. A confirmed event must include a valid time and zone.
+func checkProviderConfirmation(value any) bool {
+	payment := value.(map[string]any)
+	if !payment["provider_confirmed"].(bool) {
+		return payment["provider_confirmed_at"] == nil
+	}
+	timestamp, ok := payment["provider_confirmed_at"].(string)
+	if !ok {
+		return false
+	}
+	_, valid := jsoncheck.Timestamp(timestamp)
+	return valid
+}
 
 // checkDestination verifies the selected payment channel. A pending order
 // can have no payment details. Nonempty details must identify a destination.
