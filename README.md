@@ -12,7 +12,7 @@ The module uses the standard library and requires Go 1.26 or later.
 go get github.com/iexexchanger/exchanger-sdk-go
 ```
 
-This branch documents the upcoming **0.2** release. To try it from source, run the programs in `examples` from this checkout or add the module to your Go workspace.
+**Upgrading from 0.1.x?** Version 0.2 changes configuration fields, resource access and response fields. Review the [migration table](CHANGELOG.md#breaking-changes) before upgrading.
 
 ## Check your connection
 

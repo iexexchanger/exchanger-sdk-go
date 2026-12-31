@@ -1,19 +1,38 @@
 # Changelog
 
-## Unreleased · 0.2.0
+## v0.2.0 — 2026-12-31
 
-- Released the SDK under the [MIT License](LICENSE).
-- Built a new client with fourteen resources over one shared connection. The [integration guide](docs/workflows.md) covers configuration, checkout, recovery and incoming events.
-- Bound all 79 Public API operations to a native catalog generated from OpenAPI. Each operation owns its route template, authentication, body format and operation key policy.
-- Introduced typed requests, result models, structured failures and tracing metadata. Monetary inputs preserve decimal precision and route snapshots carry the published form revision.
-- Added bounded page traversal, standalone webhook verification and explicit recovery for saved writes.
-- Reject unknown fields in saved payouts before submission. Omitted or null amounts still request the full balance.
-- Verify the destination currency when a payout receipt supplies one. Historical receipts can still have a null currency.
-- Stop pagination when a continuation changes the original ordering or fails to advance.
-- Check that a verification lookup includes an order, a route or both payment systems before sending it.
-- Preserve numeric rate selectors on order recovery and check that quotes, order amounts and payout decisions match the requested operation.
-- Accept new webhook envelope fields while checking the signed event type, creation time and test marker before dispatch.
-- Added eleven executable examples and public distribution checks. The API in this release requires updating application code before upgrading.
+`exchanger.New` now returns a client with 14 typed resources covering all 79 Public API v3 operations. Share the client across goroutines and pass a separate context to each checkout, import or background job.
+
+### Breaking changes
+
+Use Go 1.26 or later. The module depends only on the Go standard library.
+
+Keep the existing module path and `exchanger.New` constructor. Update your `Config` fields and access resources directly on the client.
+
+| Task | 0.1.x | 0.2.0 |
+| --- | --- | --- |
+| Configuration | `Origin`, `BearerToken`, `HMACSecret` | `BaseURL`, `APIKey`, `Secret` |
+| Check credentials | `client.Platform().PrivatePing(ctx)` | `client.System.Authenticate(ctx)` |
+| Submit a saved order | `client.Orders().CreateRaw(ctx, body, key)` | `client.Exchange.SubmitJSON(ctx, body, key)` |
+| Read a response | `reply.Result`, `reply.Metadata` | `reply.Data`, `reply.Meta` |
+
+### Working with the API
+
+- Pass decimal strings to `Exchange.Quote` and carry its snapshot into `Exchange.Preflight` to check the form before committing an order.
+- Use `Exchange.Submit` for typed input. For recovery, save the bytes from `OrderInput.JSON()` and reuse them with the same operation key in `Exchange.SubmitJSON`.
+- Range over `client.History.Pages(ctx, query, maxPages)` to limit an import. Breaking out of the loop stops further requests.
+- Use `webhook.New(secret)` to verify incoming v2 events in a handler that has no REST credentials.
+
+### Validation and recovery
+
+- Page traversal stops when a continuation changes the ordering or fails to advance.
+- Order recovery preserves numeric rate selectors. The SDK checks that quotes, order amounts and payout decisions match the request.
+- Webhook verification accepts new envelope fields and validates the signed event type, creation time and test marker.
+- Saved payout requests reject unknown fields. An omitted or null amount still requests the full balance. The client checks the currency when present and accepts historical receipts with a null currency.
+- Verification lookups require an order, a route or both payment systems.
+
+See the [integration guide](docs/workflows.md) for the full workflow. This version is released under the [MIT License](LICENSE).
 
 ## v0.1.0 — 2026-12-05
 
