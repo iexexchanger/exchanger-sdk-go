@@ -38,12 +38,25 @@ A form option can have the value `"007"` and the label `"Central office"`. Submi
 
 Files for a route field are uploaded against that route, group and field ID. The returned token belongs in the matching field. Identity documents follow an upload intent with its own purpose and expiry. A payment receipt belongs to an existing order.
 
+### Check incoming payment
+
+A customer can report a transfer or attach a receipt while the payment is still pending. Read `client.Payments.Status(ctx, order)` on your server. While `reply.Data.Payment.ProviderConfirmed` is false, keep the order pending in your integration. After confirmation, check the latest order state and the amount and currency against the approved order before releasing funds.
+
 ## Recover a write after a timeout
 
 1. Serialize the approved order with `order.JSON()`. Store the bytes and a unique operation key atomically in your application.
 2. Call `client.Exchange.SubmitJSON(ctx, body, key)`. Use a separate key for each independent order, withdrawal or receipt.
 3. If the connection fails, first check for a known result. Within the server's retention window, use the saved bytes and key to repeat the same operation. The SDK signs a fresh request for each attempt.
 4. Record the returned identifier against the operation key before acknowledging the job. Check `reply.Meta.IdempotencyReplayed` for an HTTP replay. A second worker can receive the same identifier, so enforce uniqueness in storage even when the flag is false.
+
+### Handle concurrent submissions
+
+For HTTP 409, check `APIError.Code` before deciding what to do.
+
+| API code | Next step |
+| --- | --- |
+| `idempotency_in_progress` | Another request is processing the same key. Respect `Retry-After` from `apiError.Meta.RetryAfter` when present, then retry with the original key and bytes. |
+| `idempotency_conflict` | The key already belongs to different input. Stop automatic retries and reconcile the original operation before approving another write. |
 
 ### Recover a partner payout
 

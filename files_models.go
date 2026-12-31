@@ -3,6 +3,8 @@ package exchanger
 // UploadIntent reserves an upload for a declared purpose and target.
 //
 // Check expiration and accepted file rules before committing bytes to its UUID.
+// A pending intent with zero MaxBytes and no allowed extensions cannot
+// currently accept a document.
 type UploadIntent struct {
 	confidential
 	ID                int64        `json:"id"`
@@ -53,10 +55,12 @@ type FieldResult struct {
 
 // UploadedFile reports the file stored against a completed intent.
 //
-// Match the checksum and size with the chosen document before referencing it in a
-// form.
+// The metadata is absent while the intent is pending. Check the original
+// filename, byte count and hexadecimal SHA-256 digest before submitting
+// the document for verification.
 type UploadedFile struct {
-	Size *int64  `json:"size"`
-	Name *string `json:"name"`
-	MIME *string `json:"mime"`
+	Size     *int64  `json:"size"`
+	Name     *string `json:"original_name"`
+	MIME     *string `json:"mime"`
+	Checksum *string `json:"checksum"`
 }

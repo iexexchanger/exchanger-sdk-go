@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `UploadedFile.Name` now reads the server’s `original_name` field. `UploadedFile.Checksum` exposes the SHA-256 digest returned by `Files.Commit` and `Files.Status`.
+- The [integration guide](docs/workflows.md) explains when a payment is confirmed and how to handle concurrent requests that return HTTP 409.
+
 ## v0.2.0 — 2026-12-31
 
 `exchanger.New` now returns a client with 14 typed resources covering all 79 Public API v3 operations. Share the client across goroutines and pass a separate context to each checkout, import or background job.

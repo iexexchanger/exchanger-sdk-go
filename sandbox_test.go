@@ -4,8 +4,11 @@ import (
 	"bufio"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"iter"
 	"math/big"
 	"net/http"
 	"net/netip"
@@ -23,16 +26,17 @@ import (
 // identifiers. Treat the bearer token and signing secret as private even in
 // test output.
 type sandboxCredentials struct {
-	Partner      string                    `json:"partner"`
-	OwnerID      int64                     `json:"owner_id"`
-	BearerToken  string                    `json:"bearer_token"`
-	HMACSecret   string                    `json:"hmac_secret"`
-	RouteID      int64                     `json:"route_id"`
-	CardOrder    string                    `json:"card_order_tracking_id"`
-	ReviewOrder  string                    `json:"review_order_tracking_id"`
-	RouteFieldID int64                     `json:"route_field_id"`
-	PayoutMethod int64                     `json:"payout_currency_id"`
-	Webhooks     map[string]sandboxWebhook `json:"webhooks"`
+	Partner       string                    `json:"partner"`
+	OwnerID       int64                     `json:"owner_id"`
+	BearerToken   string                    `json:"bearer_token"`
+	HMACSecret    string                    `json:"hmac_secret"`
+	RouteID       int64                     `json:"route_id"`
+	CardOrder     string                    `json:"card_order_tracking_id"`
+	ReviewOrder   string                    `json:"review_order_tracking_id"`
+	RouteFieldID  int64                     `json:"route_field_id"`
+	RouteFieldKey string                    `json:"route_field_key"`
+	PayoutMethod  int64                     `json:"payout_currency_id"`
+	Webhooks      map[string]sandboxWebhook `json:"webhooks"`
 }
 
 // sandboxWebhook pairs a seeded subscription ID with its delivery secret. The
@@ -74,6 +78,7 @@ func TestSandboxScenarios(t *testing.T) {
 	t.Run("review", scenario.checkReview)
 	t.Run("webhook_management", scenario.checkWebhookManagement)
 	t.Run("webhook_delivery", scenario.checkWebhook)
+	t.Run("bounded_page_iterators", scenario.checkPageIterators)
 }
 
 // loadSandboxScenario validates the URL and loads an explicit sandbox partner.
@@ -145,6 +150,11 @@ func (s sandboxScenario) checkPlatform(t *testing.T) {
 		t.Fatal("platform responses did not describe the expected installation and partner")
 	}
 
+	token := profile.Data.APIToken
+	if token == nil || *token == nil || (*token).ID <= 0 || len((*token).Scopes) == 0 || !(*token).Security.HMACVerified {
+		t.Fatal("signed account profile did not identify the active token and its granted scopes")
+	}
+
 	routePage, err := s.client.Catalog.Routes(ctx, exchanger.RouteQuery{Window: exchanger.Window{PerPage: 1}, Sort: "-id"})
 	requireSandboxCall(t, "route listing", err)
 	capabilities, err := s.client.Catalog.Capabilities(ctx, s.credentials.RouteID)
@@ -160,15 +170,19 @@ func (s sandboxScenario) checkPlatform(t *testing.T) {
 func (s sandboxScenario) checkExchange(t *testing.T) {
 	ctx := t.Context()
 	input := s.orderRequest()
-	if s.credentials.RouteFieldID > 0 && s.fieldFile != "" {
-		file := sandboxUpload(t, s.fieldFile, "order-file.csv", "text/csv")
-		result, err := s.client.Files.AttachField(ctx, s.credentials.RouteID,
-			"in", s.credentials.RouteFieldID, file)
-		requireSandboxCall(t, "custom route file upload", err)
-		if result.Data.File.Token == "" || result.Data.File.SizeBytes != int64(len(file.Data)) {
-			t.Fatal("field upload did not return the token and file size")
-		}
+	if s.credentials.RouteFieldID <= 0 || s.credentials.RouteFieldKey == "" || s.fieldFile == "" {
+		t.Fatal("the exchange scenario requires the seeded attachment field and CSV fixture")
 	}
+	file := sandboxUpload(t, s.fieldFile, "order-file.csv", "text/csv")
+	result, err := s.client.Files.AttachField(ctx, s.credentials.RouteID,
+		"in", s.credentials.RouteFieldID, file)
+	requireSandboxCall(t, "custom route file upload", err)
+	if result.Data.File.Token == "" || result.Data.File.SizeBytes != int64(len(file.Data)) {
+		t.Fatal("field upload did not return the token and file size")
+	}
+	tokens, err := json.Marshal([]string{result.Data.File.Token})
+	requireSandboxCall(t, "encode the attachment token for the route field", err)
+	input.FieldsIn = exchanger.Fields{s.credentials.RouteFieldKey: tokens}
 
 	quote, err := s.client.Exchange.Quote(ctx, input.QuoteInput)
 	requireSandboxCall(t, "quote", err)
@@ -179,17 +193,28 @@ func (s sandboxScenario) checkExchange(t *testing.T) {
 	input.Snapshot = &quote.Data.Snapshot
 	preflight, err := s.client.Exchange.Preflight(ctx, input)
 	requireSandboxCall(t, "order preflight", err)
-	if !preflight.Data.Preflight.CanCreateOrder {
+	if !preflight.Data.Preflight.Allowed || !preflight.Data.Preflight.CanCreateOrder {
 		t.Fatalf("synthetic order failed preflight with %d validation issues", len(preflight.Data.Preflight.ValidationIssues))
 	}
 
+	if preflight.Data.Preflight.Quote.Amounts != amounts {
+		t.Fatal("preflight changed the terms of the quoted exchange")
+	}
+
+	saved, err := input.JSON()
+	requireSandboxCall(t, "save the original order request", err)
 	key := "go-order-" + rand.Text()
 	created, err := s.client.Exchange.Submit(ctx, input, key)
 	requireSandboxCall(t, "create order", err)
-	replay, err := s.client.Exchange.Submit(ctx, input, key)
+	replay, err := s.client.Exchange.SubmitJSON(ctx, saved, key)
 	requireSandboxCall(t, "replay order creation", err)
 	newOrder := created.Data.Order
-	if newOrder.ID == 0 || newOrder.TrackingID == nil || replay.Data.Order.ID != newOrder.ID ||
+	if created.Meta.HTTPStatus != http.StatusCreated || created.Meta.IdempotencyReplayed ||
+		newOrder.ID <= 0 || newOrder.TrackingID == nil || *newOrder.TrackingID == "" ||
+		newOrder.Amounts.Give != amounts.Give || newOrder.Amounts.Receive != amounts.Receive {
+		t.Fatal("created order did not retain its tracking identifier or quoted amounts")
+	}
+	if replay.Data.Order.ID != newOrder.ID || replay.Data.Order.PublicID != newOrder.PublicID ||
 		!replay.Meta.IdempotencyReplayed || replay.Meta.RequestID == created.Meta.RequestID {
 		t.Fatal("order replay did not return the same order as a new signed request")
 	}
@@ -201,8 +226,7 @@ func (s sandboxScenario) checkExchange(t *testing.T) {
 		t.Fatal("status summary referred to another order")
 	}
 	if s.receiptFile == "" {
-		t.Log("receipt scenario needs IEX_SDK_SANDBOX_RECEIPT_FILE")
-		return
+		t.Fatal("receipt scenario needs IEX_SDK_SANDBOX_RECEIPT_FILE")
 	}
 
 	pdf := sandboxUpload(t, s.receiptFile, "sandbox-receipt.pdf", "application/pdf")
@@ -213,9 +237,10 @@ func (s sandboxScenario) checkExchange(t *testing.T) {
 	requireSandboxCall(t, "replay receipt attachment", err)
 	list, err := s.client.Payments.Receipts(ctx, tracking, exchanger.ReceiptQuery{Limit: 1})
 	requireSandboxCall(t, "list order receipts", err)
-	if receipt.Data.Receipt.ID == 0 || receiptReplay.Data.Receipt.ID != receipt.Data.Receipt.ID ||
+	if receipt.Meta.HTTPStatus != http.StatusCreated || receipt.Meta.IdempotencyReplayed ||
+		receipt.Data.Receipt.ID == 0 || receiptReplay.Data.Receipt.ID != receipt.Data.Receipt.ID ||
 		!receiptReplay.Meta.IdempotencyReplayed || len(list.Data.Receipts) != 1 ||
-		list.Data.Receipts[0].ID != receipt.Data.Receipt.ID {
+		list.Data.Receipts[0].ID != receipt.Data.Receipt.ID || list.Data.NextAfterID != nil {
 		t.Fatal("multipart receipt replay produced or returned the wrong receipt")
 	}
 }
@@ -231,7 +256,8 @@ func (s sandboxScenario) orderRequest() exchanger.OrderInput {
 }
 
 // checkOrderVariants checks that simulation creates only an event, then calls
-// each supported cancellation verb on a separate fresh order.
+// each supported cancellation verb on a separate fresh order. Both the
+// tracking lookup and the paginated history must reflect the cancellations.
 func (s sandboxScenario) checkOrderVariants(t *testing.T) {
 	ctx := t.Context()
 	input := s.orderRequest()
@@ -243,6 +269,7 @@ func (s sandboxScenario) checkOrderVariants(t *testing.T) {
 		t.Fatal("simulation did not return its preflight and independent event")
 	}
 
+	var canceledIDs []int64
 	for _, variant := range []struct {
 		name string
 		run  func(context.Context, string, ...exchanger.Options) (*exchanger.Result[exchanger.OrderReceipt], error)
@@ -263,7 +290,65 @@ func (s sandboxScenario) checkOrderVariants(t *testing.T) {
 			if canceled.Data.Order.ID != order.ID || canceled.Data.Order.Status.Key != "canceled_by_user" {
 				t.Fatal("cancel did not move the created order to the customer-canceled state")
 			}
+			persisted, err := s.client.Orders.Find(ctx, *order.TrackingID)
+			requireSandboxCall(t, "read canceled order", err)
+			if persisted.Data.ID != order.ID || persisted.Data.Status.Key != "canceled_by_user" {
+				t.Fatal("tracking lookup did not retain the cancellation")
+			}
+			canceledIDs = append(canceledIDs, order.ID)
 		})
+	}
+	if len(canceledIDs) != 2 || canceledIDs[0] == canceledIDs[1] {
+		t.Fatal("the two cancellation routes must operate on distinct orders")
+	}
+
+	query := exchanger.OrderQuery{Window: exchanger.Window{Mode: "cursor", PerPage: 1}, Sort: "-id"}
+	remaining := len(canceledIDs)
+	for page, err := range s.client.History.Pages(ctx, query, len(canceledIDs)) {
+		requireSandboxCall(t, "read order history by cursor", err)
+		remaining--
+		if remaining < 0 || len(page.Data) != 1 || page.Meta.Pagination == nil ||
+			page.Meta.Pagination.Mode != "cursor" || page.Data[0].ID != canceledIDs[remaining] ||
+			page.Data[0].Status.Key != "canceled_by_user" {
+			t.Fatal("history did not return the two latest cancellations in descending order")
+		}
+	}
+	if remaining != 0 {
+		t.Fatal("order history stopped before the second cancellation")
+	}
+}
+
+// checkPageIterators exercises each remaining paginated resource against
+// the same installation, including lists without any entries for this partner.
+func (s sandboxScenario) checkPageIterators(t *testing.T) {
+	ctx := t.Context()
+	window := exchanger.Window{Mode: "cursor", PerPage: 1}
+	checkSandboxPage(t, "payment systems", s.client.Catalog.PaymentSystemPages(ctx, exchanger.PaymentSystemQuery{Window: window}, 1))
+	checkSandboxPage(t, "routes", s.client.Catalog.RoutePages(ctx, exchanger.RouteQuery{Window: window}, 1))
+	checkSandboxPage(t, "reviews", s.client.Account.ReviewPages(ctx, exchanger.ReviewQuery{Window: window}, 1))
+	checkSandboxPage(t, "referrals", s.client.Partners.ReferralPages(ctx, exchanger.ReferralQuery{Window: window}, 1))
+	checkSandboxPage(t, "partner exchanges", s.client.Partners.ExchangePages(ctx, exchanger.PartnerExchangeQuery{Window: window}, 1))
+	checkSandboxPage(t, "payouts", s.client.Payouts.Pages(ctx, exchanger.PayoutQuery{Window: window}, 1))
+	checkSandboxPage(t, "webhook events", s.client.Notifications.EventPages(ctx, exchanger.EventQuery{Window: window}, 1))
+	checkSandboxPage(t, "webhook deliveries", s.client.Notifications.DeliveryPages(ctx, exchanger.DeliveryQuery{Window: window}, 1))
+}
+
+// checkSandboxPage requires the configured single-page budget and cursor
+// metadata even for a resource whose first page contains no results.
+func checkSandboxPage[T any](t *testing.T, name string, pages iter.Seq2[*exchanger.Result[T], error]) {
+	t.Helper()
+	count := 0
+	for page, err := range pages {
+		requireSandboxCall(t, name, err)
+		count++
+		pagination := page.Meta.Pagination
+		if page.Meta.HTTPStatus != http.StatusOK || page.Meta.RequestID == "" ||
+			pagination == nil || pagination.Mode != "cursor" || pagination.PerPage != 1 {
+			t.Fatalf("%s did not preserve the requested pagination and response metadata", name)
+		}
+	}
+	if count != 1 {
+		t.Fatalf("%s yielded %d pages for a single-page budget", name, count)
 	}
 }
 
@@ -312,6 +397,7 @@ func (s sandboxScenario) checkCardPayment(t *testing.T) {
 		t.Fatal("card submission did not return a verification identifier")
 	}
 
+	s.checkConsumedPhoto(t, identifier)
 	s.runOperator(t, "approve-card", s.credentials.Partner, order)
 	_, err = s.client.Payments.Prepare(ctx, order)
 	requireSandboxCall(t, "prepare payment instructions", err)
@@ -361,6 +447,7 @@ func checkOrderVerification(t *testing.T) {
 	if result.Data.Submitted.Card == nil || result.Data.Submitted.Card.ID <= 0 {
 		t.Fatal("order submission did not return the created card verification")
 	}
+	s.checkConsumedPhoto(t, identifier)
 }
 
 // commitSandboxCardPhoto uploads the synthetic JPEG and returns the committed
@@ -374,16 +461,38 @@ func (s sandboxScenario) commitSandboxCardPhoto(t *testing.T, order string) stri
 	})
 	requireSandboxCall(t, "create upload intent", err)
 	identifier := intent.Data.UploadIntent.UUID
-	if identifier == "" {
-		t.Fatal("missing card upload identifier")
+	if identifier == "" || intent.Data.UploadIntent.Status != "pending" || intent.Data.UploadIntent.CommittedAt != nil {
+		t.Fatal("card upload did not start with a pending reservation")
 	}
 	file := sandboxUpload(t, s.cardFile, "synthetic-card.jpg", "image/jpeg")
 	committed, err := s.client.Files.Commit(ctx, identifier, file)
 	requireSandboxCall(t, "commit card photo", err)
-	if committed.Data.UploadIntent.File.Size == nil || *committed.Data.UploadIntent.File.Size != int64(len(file.Data)) {
-		t.Fatal("card upload returned the wrong file size")
+	reservation := committed.Data.UploadIntent
+	if reservation.UUID != identifier || reservation.Status != "committed" ||
+		reservation.CommittedAt == nil || reservation.ConsumedAt != nil {
+		t.Fatal("file commit did not advance the pending reservation")
+	}
+	metadata := reservation.File
+	checksum := fmt.Sprintf("%x", sha256.Sum256(file.Data))
+	if metadata.Size == nil || *metadata.Size != int64(len(file.Data)) ||
+		metadata.Name == nil || *metadata.Name != file.Filename ||
+		metadata.MIME == nil || *metadata.MIME != file.ContentType ||
+		metadata.Checksum == nil || *metadata.Checksum != checksum {
+		t.Fatal("committed photo metadata did not match the original upload")
 	}
 	return identifier
+}
+
+// checkConsumedPhoto verifies that the submitted verification claimed the
+// reserved file, so a worker can distinguish a used intent from a staged one.
+func (s sandboxScenario) checkConsumedPhoto(t *testing.T, identifier string) {
+	t.Helper()
+	result, err := s.client.Files.Status(t.Context(), identifier)
+	requireSandboxCall(t, "check card photo consumption", err)
+	intent := result.Data.UploadIntent
+	if intent.UUID != identifier || intent.Status != "consumed" || intent.ConsumedAt == nil {
+		t.Fatal("card verification did not consume the committed file")
+	}
 }
 
 // checkPayout exercises preview and replay on a seeded synthetic test currency
@@ -414,17 +523,30 @@ func (s sandboxScenario) checkPayout(t *testing.T) {
 	}
 	preview, err := s.client.Payouts.Preview(ctx, request)
 	requireSandboxCall(t, "preview synthetic payout", err)
-	if preview.Data.Preview.Currency.ID != s.credentials.PayoutMethod {
-		t.Fatal("payout preview changed its currency")
+	expected := sandboxAmount(t, amount)
+	terms := preview.Data.Preview
+	if terms.Currency.ID != s.credentials.PayoutMethod || terms.Currency.Code != "XTS" ||
+		sandboxAmount(t, terms.Amount.Requested).Cmp(expected) != 0 ||
+		sandboxAmount(t, terms.Amount.Base).Cmp(expected) != 0 {
+		t.Fatal("payout preview changed the currency or the amount on the fee-free test method")
 	}
+	saved, err := request.JSON()
+	requireSandboxCall(t, "save the original payout request", err)
 	key := "go-payout-" + rand.Text()
 	created, err := s.client.Payouts.Request(ctx, request, key)
 	requireSandboxCall(t, "create synthetic payout", err)
-	replay, err := s.client.Payouts.Request(ctx, request, key)
+	if created.Meta.HTTPStatus != http.StatusCreated || created.Meta.IdempotencyReplayed || created.Data.Replayed ||
+		created.Data.Payout.ID <= 0 || sandboxAmount(t, created.Data.Payout.Amount.Base).Cmp(expected) != 0 ||
+		created.Data.ConfirmationRequired != terms.ConfirmationRequired {
+		t.Fatal("payout creation did not retain the previewed debit or confirmation requirement")
+	}
+	afterCreate, err := s.client.Payouts.Methods(ctx)
+	requireSandboxCall(t, "read balance after the initial payout", err)
+	replay, err := s.client.Payouts.RequestJSON(ctx, saved, key)
 	requireSandboxCall(t, "replay payout creation", err)
 	// A cached HTTP replay returns the original result with a replay header.
 	// The durable payout fallback can instead mark the result itself as replayed.
-	if created.Data.Payout.ID <= 0 || replay.Data.Payout.ID != created.Data.Payout.ID ||
+	if replay.Data.Payout.ID != created.Data.Payout.ID || replay.Data.Payout.Amount != created.Data.Payout.Amount ||
 		(!replay.Meta.IdempotencyReplayed && !replay.Data.Replayed) {
 		t.Fatalf("payout replay did not recover the same receipt (HTTP %d, replay header %t, body flag %t)",
 			replay.Meta.HTTPStatus, replay.Meta.IdempotencyReplayed, replay.Data.Replayed)
@@ -433,10 +555,17 @@ func (s sandboxScenario) checkPayout(t *testing.T) {
 	after, err := s.client.Payouts.Methods(ctx)
 	requireSandboxCall(t, "read balance after payout and replay", err)
 	starting := sandboxAmount(t, before.Data.Balance.Available)
+	debited := sandboxAmount(t, afterCreate.Data.Balance.Available)
 	remaining := sandboxAmount(t, after.Data.Balance.Available)
-	debit := sandboxAmount(t, created.Data.Payout.Amount.Base)
-	if new(big.Rat).Sub(starting, remaining).Cmp(debit) != 0 {
-		t.Fatal("payout and replay did not debit the expected accounting amount once")
+	if new(big.Rat).Sub(starting, debited).Cmp(expected) != 0 || remaining.Cmp(debited) != 0 {
+		t.Fatal("payout and replay did not debit the requested accounting amount exactly once")
+	}
+	stored, err := s.client.Payouts.Get(ctx, created.Data.Payout.ID)
+	requireSandboxCall(t, "read persisted payout", err)
+	payout := stored.Data.Payout
+	if payout.ID != created.Data.Payout.ID || payout.Amount != created.Data.Payout.Amount ||
+		payout.Currency == nil || payout.Currency.ID != request.CurrencyID {
+		t.Fatal("persisted payout did not match the accepted withdrawal")
 	}
 }
 
@@ -453,8 +582,10 @@ func (s sandboxScenario) checkReview(t *testing.T) {
 		TrackingID: s.credentials.ReviewOrder,
 	})
 	requireSandboxCall(t, "submit synthetic review", err)
-	if result.Data.Review.ID == 0 {
-		t.Fatal("review creation did not return a review identity")
+	review := result.Data.Review
+	if result.Meta.HTTPStatus != http.StatusCreated || review.ID <= 0 || review.Rating != 5 ||
+		review.Status.Name != "moderation" || review.Status.IsPublished {
+		t.Fatal("new review did not retain its rating and enter moderation")
 	}
 }
 
@@ -538,6 +669,12 @@ func (s sandboxScenario) checkWebhook(t *testing.T) {
 		t.Fatal("delivery retry changed the delivery identifier or signing version")
 	}
 	s.runOperator(t, "drain-webhooks")
+	stored, err := s.client.Notifications.Delivery(ctx, deliveryID)
+	requireSandboxCall(t, "read persisted webhook delivery", err)
+	delivery := stored.Data.Delivery
+	if delivery.ID != deliveryID || delivery.Status != "succeeded" || delivery.Attempt <= 0 || delivery.DeliveredAt == nil {
+		t.Fatal("webhook delivery did not record a successful attempt")
+	}
 	verifier, err := s.client.Notifications.Verifier(fixture.Secret)
 	requireSandboxCall(t, "configure webhook verifier", err)
 
