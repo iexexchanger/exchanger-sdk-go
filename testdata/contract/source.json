@@ -1,8 +1,8 @@
 {
-  "openapi_version": "4.0.0",
-  "sha256": "8243c57ee3f0cb62f6bbca378cc408f6742c5201b7c88d9ccd53defabb4ec44f",
-  "operations_sha256": "3bac3a7033f0691d9d61ff8eca8470557f33b07b6557094198f4dbdbc1133530",
-  "http_operations": 79,
+  "openapi_version": "5.0.0",
+  "sha256": "b6495ac4587c4c9469a3faabbe35633935c673e3485389cf318eb9fe9efee826",
+  "operations_sha256": "1d2ed09848553023c4eb63744a9be7a6250f0f4c38ddc106284512f5f8629459",
+  "http_operations": 73,
   "webhooks": [
     "delivery"
   ]

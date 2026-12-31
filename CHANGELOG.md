@@ -4,12 +4,26 @@
 
 ### Breaking changes
 
+- Read a complete order with `client.Orders.Find` or poll `client.Orders.Summary` for a compact status. Use `Preflight.Allowed` to decide whether to submit the order.
+- Pass a single `Selector` to `Catalog.Resolve` or `Catalog.Capabilities` for lookups by route ID or currency pair. `Catalog.Resolve` returns `OperationContract` directly, with form rules and checkout endpoints together in `Data.Contract`.
+- Quotes and orders accept `"fixed"` or `"floating"` as the rate mode. Omit `type_rate` or use JSON `null` for the route default. Numeric codes fail validation even in saved requests.
+- `ExchangeRouteRate` exposes `Selectable`, `Default`, `Course` and a map of fees by mode. The quote and base rate maps preserve each mode’s value and display text. Route capabilities retain optional fee modes, defaults and descriptions. The resolved operation contract includes the optional rate description.
+- Read optional quote rate values, display labels and sources through pointers. An absent value remains nil. `BaseRate.Available` preserves an omitted flag as nil and an explicit false as a pointer to false. Invalid decimal amounts and incomplete fee selections return a protocol error with response metadata.
+- Typed and saved orders enforce the same limits on currency codes, promotions, accounts, devices, country and fee selections. Replay rejects a zero city ID and null checkbox answers before transmission.
+- Select up to 128 fees for quotes and orders. A longer list is rejected before sending the request, including on replay.
+- Provide an order reference or currency ID for standalone card checks. An order-linked card submission can rely on the order in the request path.
+- Upload reservations require a verification purpose. Supplied size limits start at 1024 bytes. Resource bindings, field keys and extensions are checked locally. An order upload requires a nonblank resource ID.
+- API failures require an explicit `error.details` object or JSON null. Missing or malformed details return a protocol error with the server trace.
+- Quotes expose rates, selected fees and the fee catalog directly. The response no longer includes a copy of the server's storage fields.
+- Use `client.Orders.Cancel()` for cancellation. The API accepts only `POST /private/exchange/orders/{order}/cancel`.
 - For quotes and orders, select a route by `route_id` or supply both currency sides. Identify each side by its currency ID or code.
 - Build forms from each route field’s canonical key. The typed schema omits alternate input names that cannot be submitted.
 - Use the upload UUID for file status, commits and verification forms. Identity lookups require the public reference returned by the manual verification service.
+- Select verification requirements by exactly one order, route or complete payment system pair. Identity submissions require at least one answer or document field.
 - Identity results expose the submission status and review. Lookups verify that the response belongs to the requested submission.
 - Use `APIError.Code` for API decisions and `UploadedFile.OriginalName` for the name of a verification document.
 - Saved orders require exact JSON field names. Valid requests retain the original bytes and the server-issued snapshot.
+- Webhook subscriptions validate names, HTTPS destinations, event lists, statuses and the v2 protocol before dispatch. Receiver, event and delivery references must be UUIDs in request paths, delivery filters and targeted webhook tests.
 - Webhook responses check the payload and signature versions when present.
 
 ### Examples

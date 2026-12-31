@@ -6,13 +6,13 @@ Build a checkout or a partner integration with Public API v3. The Go client cove
 
 ## Install
 
+This checkout targets **OpenAPI 5.0.0** at `/api/v3`. To try the changes before release, run the [examples from this checkout](examples/README.md) against a server with the same contract. The installation command below selects the published release. Check the [changelog](CHANGELOG.md) for differences.
+
 The module uses the standard library and requires Go 1.26 or later.
 
 ```sh
 go get github.com/iexexchanger/exchanger-sdk-go
 ```
-
-The installation command targets the published release. The [changelog](CHANGELOG.md) lists changes on `main` that are pending release.
 
 ## Check your connection
 
@@ -56,7 +56,11 @@ Reuse the configured client across goroutines. Give each workflow its own contex
 
 ## Quote an exchange
 
-Use `client.Catalog.Routes` to find a route ID. Pass the amount as a decimal string. This function checks the order without submitting it.
+Use `client.Catalog.Routes` to find a route ID. Pass `exchanger.Selector{RouteID: routeID}` or a currency pair such as `exchanger.Selector{From: "USD", To: "BTC"}` to `client.Catalog.Resolve(ctx, selection)`. The returned operation contract contains the form rules in `Data.Contract.DynamicFields` and the rate options in `Data.Route.Rate`.
+
+When `Rate.Selectable` is true, check each entry in `Rate.Modes` for its optional fee and `IsDisplayed` flag. Set `QuoteInput.TypeRate` to `"fixed"` or `"floating"` for an explicit choice. Leave it empty to use `Rate.Default`. Keep the choice unchanged through preflight and submission.
+
+Pass the amount as a decimal string. This function checks the order without submitting it.
 
 ```go
 func checkOrder(ctx context.Context, client *exchanger.Client, routeID int64) (bool, error) {
@@ -75,11 +79,11 @@ func checkOrder(ctx context.Context, client *exchanger.Client, routeID int64) (b
     if err != nil {
         return false, err
     }
-    return review.Data.Preflight.CanCreateOrder, nil
+    return review.Data.Preflight.Allowed, nil
 }
 ```
 
-If the form is incomplete, inspect `MissingFields` and `ValidationIssues` on the preflight result. Use `client.Catalog.Capabilities` to discover field rules and upload requirements. Repeat preflight after changing the input.
+If the form is incomplete, inspect `MissingFields` and `ValidationIssues` on the preflight result. Pass the same selector to `client.Catalog.Capabilities(ctx, selection)` to discover field rules and upload requirements. Repeat preflight after changing the input.
 
 ## Submit and track an order
 

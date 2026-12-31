@@ -49,7 +49,7 @@ func (service *Exchange) Quote(
 // the simulation and preflight result.
 //
 // This operation creates no exchange order. Inspect the simulation and event
-// identifiers separately from the eligibility flags. For a selected city with
+// identifiers separately from the preflight decision. For a selected city with
 // handover enabled, supply the required office or courier details. A token
 // without sandbox access can be rejected even when it can quote the same route.
 // Invalid handover selections can produce HTTP 422 before a simulation is
@@ -77,10 +77,9 @@ func (service *Exchange) Simulate(
 // submitted field values.
 //
 // A successful response can still identify missing fields. External checks are
-// deferred until creation. Inspect both eligibility flags and validation
-// issues. Keep the reviewed inputs with the returned snapshot and repeat the
-// check after edits. No order is created. Inspect Data.Preflight.CanCreateOrder
-// even when err is nil.
+// deferred until creation. Inspect Data.Preflight.Allowed and any validation
+// issues even when err is nil. Keep the reviewed inputs with the returned
+// snapshot and repeat the check after edits. No order is created.
 func (service *Exchange) Preflight(
 	ctx context.Context,
 	input OrderInput,

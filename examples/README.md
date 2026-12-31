@@ -40,8 +40,12 @@ go run ./examples/07_preflight
 Replace `123` with an enabled route ID. Keep the amount as a positive decimal
 string. Example 07 fetches a fresh quote and passes its snapshot to
 `Exchange.Preflight`. Set `IEX_SDK_INCOME_ACCOUNT` and `IEX_SDK_OUTCOME_ACCOUNT`
-for a route that needs payment details. Check `can_create_order` even on HTTP
+for a route that needs payment details. Check `allowed` even on HTTP
 success. A draft may need further answers.
+
+Example 11 calls `Catalog.Capabilities` with the selected route ID.
+When building a form for a pair of currencies, you can also pass
+`exchanger.Selector{From: "USD", To: "BTC"}` to the same method.
 
 To test an option locally, replace `bank` and `007` with a key and a string
 value published for your route. Keep answers separate for `fields_in`,
@@ -54,8 +58,8 @@ IEX_SDK_FORM_CHOICES='{"fields_in":{"bank":"007"}}' go run ./examples/11_route_f
 ## Send a prepared order
 
 **Only [08_create_order](08_create_order/main.go) creates an order.** Complete
-the draft in your application and preflight again after any changes. Once `Allowed` and
-`CanCreateOrder` are both true, assign `draft.Snapshot = &review.Snapshot`, where `review`
+the draft in your application and preflight again after any changes. Once `Allowed`
+is true, assign `draft.Snapshot = &review.Snapshot`, where `review`
 is `reply.Data.Preflight`. Call `draft.JSON()` and handle its error. Store the
 resulting bytes privately alongside a unique idempotency key before sending.
 

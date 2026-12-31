@@ -175,14 +175,6 @@ type Order struct {
 	Timestamps   OrderTimestamps       `json:"timestamps"`
 }
 
-// OrderStatus combines the latest state with the order it belongs to.
-//
-// Use the compact summary endpoint when only a public status refresh is needed.
-type OrderStatus struct {
-	Status OrderState `json:"status"`
-	Order  Order      `json:"order"`
-}
-
 // OrderTransition identifies a possible destination status by its numeric ID or
 // key.
 //

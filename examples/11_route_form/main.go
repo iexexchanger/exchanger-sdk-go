@@ -59,7 +59,7 @@ func main() {
 	answers := readChoices()
 
 	demo.Signed(func(ctx context.Context, client *exchanger.Client) error {
-		report, err := client.Catalog.Capabilities(ctx, routeID)
+		report, err := client.Catalog.Capabilities(ctx, exchanger.Selector{RouteID: routeID})
 		if err != nil {
 			return err
 		}

@@ -168,15 +168,22 @@ type ExchangeRouteLimits struct {
 	MaxReceive *string `json:"max_receive"`
 }
 
-// ExchangeRouteRate lists the pricing modes offered by a direction.
-//
-// The default mode applies when the customer has made no explicit rate selection.
+// ExchangeRouteRateMode describes one price option in the route picker.
+// Show the fee as supplied, including any sign or percentage suffix. A nil
+// fee means the route did not publish an adjustment for this mode.
+type ExchangeRouteRateMode struct {
+	Fee         *string `json:"fee"`
+	IsDisplayed bool    `json:"is_displayed"`
+}
+
+// ExchangeRouteRate describes how the route prices an exchange. Default
+// applies when QuoteInput.TypeRate is empty. A selectable rate publishes
+// both "fixed" and "floating" in Modes. Otherwise the map is empty.
 type ExchangeRouteRate struct {
-	Type            string                      `json:"type"`
-	Course          *string                     `json:"course"`
-	IsTypeRate      bool                        `json:"is_type_rate"`
-	DefaultTypeRate int64                       `json:"default_type_rate"`
-	Modes           Dictionary[json.RawMessage] `json:"modes"`
+	Selectable bool                             `json:"selectable"`
+	Default    string                           `json:"default"`
+	Course     *string                          `json:"course"`
+	Modes      map[string]ExchangeRouteRateMode `json:"modes"`
 }
 
 // ExchangeRoute identifies one directed exchange between two payment systems.
@@ -326,7 +333,9 @@ type ExchangeSelectorFees struct {
 // RateRules specifies how charges can be selected during pricing.
 //
 // Use the option identifiers published for this route to construct the quote.
+// Description carries an optional installation-specific explanation.
 type RateRules struct {
+	Description  *string              `json:"description"`
 	SelectorFees ExchangeSelectorFees `json:"selector_fees"`
 }
 
@@ -341,50 +350,30 @@ type FileRules struct {
 	ReceiptsAllowed            bool   `json:"receipts_allowed"`
 }
 
-// OperationRules groups the form, price selection and upload rules for a
-// particular operation.
-//
-// Consult it before constructing an order.
+// OperationRules groups the route's input fields, fee choices and file rules
+// with the endpoints for each step of checkout. Use AmountSide and
+// CurrencyFields to present the amount in the correct currency.
 type OperationRules struct {
-	DynamicFields ExchangeDynamicFields `json:"dynamic_fields"`
-	Rate          RateRules             `json:"rate"`
-	Files         FileRules             `json:"files"`
+	DynamicFields     ExchangeDynamicFields `json:"dynamic_fields"`
+	Rate              RateRules             `json:"rate"`
+	Files             FileRules             `json:"files"`
+	QuoteEndpoint     string                `json:"quote_endpoint"`
+	PreflightEndpoint string                `json:"preflight_endpoint"`
+	OrderEndpoint     string                `json:"order_endpoint"`
+	AmountSide        string                `json:"amount_side"`
+	CurrencyFields    []string              `json:"currency_fields"`
 }
 
-// OperationContract binds the resolved route and operation rules to the snapshot
-// that was active when the response was produced.
-//
-// Keep those values together.
+// OperationContract binds the resolved route and form rules to a signed
+// snapshot. [Catalog.Resolve] returns this contract directly. Compare it
+// with the contract in preflight before submitting an order, especially
+// after the customer edits the draft.
 type OperationContract struct {
 	Version   string         `json:"version"`
 	Route     ExchangeRoute  `json:"route"`
 	Operation RouteOperation `json:"operation"`
 	Snapshot  RouteSnapshot  `json:"snapshot"`
 	Contract  OperationRules `json:"contract"`
-}
-
-// RouteEndpoints identifies where to request a quote, run preflight and submit an
-// order.
-//
-// The amount side indicates which currency the customer enters.
-type RouteEndpoints struct {
-	QuoteEndpoint     string   `json:"quote_endpoint"`
-	PreflightEndpoint string   `json:"preflight_endpoint"`
-	OrderEndpoint     string   `json:"order_endpoint"`
-	AmountSide        string   `json:"amount_side"`
-	CurrencyFields    []string `json:"currency_fields"`
-}
-
-// ExchangeRouteDetail combines the resolved direction with the current form rules
-// and snapshot.
-//
-// Refresh this record when the selected currency pair changes.
-type ExchangeRouteDetail struct {
-	Route             ExchangeRoute     `json:"route"`
-	Operation         RouteOperation    `json:"operation"`
-	Snapshot          RouteSnapshot     `json:"snapshot"`
-	OperationContract OperationContract `json:"operation_contract"`
-	Contract          RouteEndpoints    `json:"contract"`
 }
 
 // FeeSelection describes the fee choices presented by the route form.
@@ -397,12 +386,16 @@ type FeeSelection struct {
 	Text    *string     `json:"text"`
 }
 
-// RouteCapabilitiesRate provides the fee selection rules attached to the current
-// pricing mode.
-//
-// Refresh the available options when the route changes.
+// RouteCapabilitiesRate carries the route's explanation of its rate choices
+// and the separate set of optional charges. A nil Modes map means that the
+// server omitted the choices. An empty map explicitly reports a single rate.
+// Selectable and Default may also be omitted independently.
 type RouteCapabilitiesRate struct {
-	SelectorFees FeeSelection `json:"selector_fees"`
+	Selectable   *bool                            `json:"selectable"`
+	Default      *string                          `json:"default"`
+	Modes        map[string]ExchangeRouteRateMode `json:"modes"`
+	Description  *string                          `json:"description"`
+	SelectorFees FeeSelection                     `json:"selector_fees"`
 }
 
 // RouteCapabilityField identifies the request key and validation rules for

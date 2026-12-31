@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/iexexchanger/exchanger-sdk-go/internal/jsoncheck"
 )
 
 // PaymentSystemQuery filters the payment system catalog by side, network or
@@ -92,9 +94,9 @@ func (query RouteQuery) values() (url.Values, error) {
 	return values, nil
 }
 
-// Selector locates one route by identifier or by a complete pair. Each side may
-// use a numeric currency identifier or its textual code. The zero value does
-// not identify a route.
+// Selector identifies a route for [Catalog.Resolve] and [Catalog.Capabilities].
+// Supply RouteID alone or identify both currencies in the direction of the
+// exchange. Use either an ID or a code for each side of the pair.
 type Selector struct {
 	nonBody
 	RouteID        int64
@@ -233,10 +235,14 @@ type VerificationQuery struct {
 	OutcomePaymentSystem int64
 }
 
-// values checks that checkout has enough context to resolve a policy.
-// An order takes precedence over a route. Without either identifier the
-// server needs both payment systems to identify a single exchange direction.
+// values rejects competing selectors before serializing any private order
+// reference. A payment system identifies a route only together with its
+// opposite side, so a lone system is invalid even alongside a route ID.
 func (query VerificationQuery) values() (url.Values, error) {
+	hasPaymentSystem := query.IncomePaymentSystem != 0 || query.OutcomePaymentSystem != 0
+	if query.Order != "" && query.RouteID != 0 || hasPaymentSystem && (query.Order != "" || query.RouteID != 0) {
+		return nil, validationError("use exactly one verification selector")
+	}
 	if query.Order != "" {
 		order := strings.TrimSpace(query.Order)
 		if order == "" || order == "0" || !utf8.ValidString(query.Order) || utf8.RuneCountInString(query.Order) > 128 {
@@ -441,7 +447,8 @@ func (query EventQuery) values() (url.Values, error) {
 }
 
 // DeliveryQuery selects webhook delivery attempts by receiver, event, delivery
-// status or time range. Use CorrelationID to trace the original API operation.
+// status or time range. Set EndpointID and EventID to UUIDs, leaving each
+// unused filter empty. Use CorrelationID to trace the original API operation.
 type DeliveryQuery struct {
 	Window
 	Status        string
@@ -457,6 +464,10 @@ type DeliveryQuery struct {
 // Invalid window settings stop the request before any attempt reaches the
 // server.
 func (query DeliveryQuery) values() (url.Values, error) {
+	if (query.EndpointID != "" && !jsoncheck.UUID(query.EndpointID)) ||
+		(query.EventID != "" && !jsoncheck.UUID(query.EventID)) {
+		return nil, validationError("delivery filters require endpoint and event UUIDs")
+	}
 	values, err := query.Window.values()
 	if err != nil {
 		return nil, err

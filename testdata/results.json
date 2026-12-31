@@ -35,10 +35,29 @@
       "amounts": {},
       "endpoints": {},
       "fields": [],
+      "operation_contract": {
+        "contract": {},
+        "operation": {},
+        "route": {
+          "id": 101
+        },
+        "snapshot": {
+          "expires_at": "2026-01-01T00:15:00Z",
+          "expiry_signature": "proof",
+          "generated_at": "2026-01-01T00:00:00Z",
+          "hash": "hash",
+          "route_id": 101,
+          "version": "v1"
+        },
+        "version": "operation-v5"
+      },
       "rate": {
+        "description": "Choose a rate",
         "selector_fees": {
           "mode": "single",
-          "options": []
+          "options": [],
+          "title": null,
+          "text": null
         }
       },
       "route_id": 101,
@@ -51,57 +70,6 @@
         "version": "v1"
       },
       "status": {},
-      "version": "v1"
-    }
-  },
-  "Catalog.Details": {
-    "route": {
-      "id": 101
-    },
-    "snapshot": {
-      "expires_at": "2026-01-01T00:15:00Z",
-      "expiry_signature": "proof",
-      "generated_at": "2026-01-01T00:00:00Z",
-      "hash": "hash",
-      "route_id": 101,
-      "version": "v1"
-    }
-  },
-  "Catalog.PairCapabilities": {
-    "capabilities": {
-      "actions": {},
-      "amounts": {},
-      "endpoints": {},
-      "fields": [],
-      "rate": {
-        "selector_fees": {
-          "mode": "single",
-          "options": []
-        }
-      },
-      "route_id": 101,
-      "snapshot": {
-        "expires_at": "2026-01-01T00:15:00Z",
-        "expiry_signature": "proof",
-        "generated_at": "2026-01-01T00:00:00Z",
-        "hash": "hash",
-        "route_id": 101,
-        "version": "v1"
-      },
-      "status": {},
-      "version": "v1"
-    }
-  },
-  "Catalog.PairDetails": {
-    "route": {
-      "id": 101
-    },
-    "snapshot": {
-      "expires_at": "2026-01-01T00:15:00Z",
-      "expiry_signature": "proof",
-      "generated_at": "2026-01-01T00:00:00Z",
-      "hash": "hash",
-      "route_id": 101,
       "version": "v1"
     }
   },
@@ -119,6 +87,36 @@
     }
   ],
   "Catalog.Resolve": {
+    "contract": {
+      "amount_side": "give",
+      "currency_fields": [
+        "from",
+        "to"
+      ],
+      "dynamic_fields": {
+        "user_fields": [
+          {
+            "key": "email",
+            "required": true,
+            "type": "text"
+          }
+        ]
+      },
+      "files": {
+        "receipts_allowed": true
+      },
+      "order_endpoint": "/api/v3/private/exchange/orders",
+      "preflight_endpoint": "/api/v3/private/exchange/orders/preflight",
+      "quote_endpoint": "/api/v3/private/exchange/quotes",
+      "rate": {
+        "selector_fees": {
+          "mode": "single",
+          "options": []
+        },
+        "description": "Route pricing"
+      }
+    },
+    "operation": {},
     "route": {
       "id": 101
     },
@@ -129,26 +127,49 @@
       "hash": "hash",
       "route_id": 101,
       "version": "v1"
-    }
+    },
+    "version": "operation-v5"
   },
   "Catalog.Route": {
-    "id": 101
+    "id": 101,
+    "rate": {
+      "course": "220.4",
+      "default": "floating",
+      "modes": {
+        "fixed": {
+          "fee": "+10%",
+          "is_displayed": true
+        },
+        "floating": {
+          "fee": null,
+          "is_displayed": false
+        }
+      },
+      "selectable": true
+    }
   },
   "Catalog.Routes": [
     {
-      "id": 101
+      "id": 101,
+      "rate": {
+        "course": null,
+        "default": "fixed",
+        "modes": {},
+        "selectable": false
+      }
     }
   ],
   "Exchange.Preflight": {
     "preflight": {
       "allowed": false,
-      "can_create_order": false,
       "checks": {
         "external": "deferred",
         "local": "failed"
       },
       "missing_fields": [],
       "operation_contract": {
+        "contract": {},
+        "operation": {},
         "route": {
           "id": 101
         },
@@ -160,7 +181,7 @@
           "route_id": 101,
           "version": "v1"
         },
-        "version": "v1"
+        "version": "operation-v5"
       },
       "quote": {
         "amounts": {
@@ -168,10 +189,15 @@
           "receive": "110.200"
         },
         "rate": {
+          "modes": {},
           "value": "220.4"
         },
         "route": {
           "id": 101
+        },
+        "selector_fees": {
+          "mode": "single",
+          "options": []
         }
       },
       "requirements": {},
@@ -193,11 +219,41 @@
         "give": "0.50",
         "receive": "110.200"
       },
+      "base_rate": {
+        "display": "1:221",
+        "modes": {
+          "fixed": {
+            "display": "1:221",
+            "value": "221.000"
+          },
+          "floating": {
+            "display": "1:223",
+            "value": "223.00"
+          }
+        },
+        "selected": null,
+        "value": "221.0"
+      },
       "rate": {
+        "modes": {
+          "fixed": {
+            "display": "1:220.4",
+            "value": "220.4000"
+          },
+          "floating": {
+            "display": "1:221",
+            "value": "221.00"
+          }
+        },
+        "selected": "fixed",
         "value": "220.4"
       },
       "route": {
         "id": 101
+      },
+      "selector_fees": {
+        "mode": "single",
+        "options": []
       }
     },
     "snapshot": {
@@ -216,13 +272,14 @@
       "id": "sim",
       "preflight": {
         "allowed": false,
-        "can_create_order": false,
         "checks": {
           "external": "deferred",
           "local": "failed"
         },
         "missing_fields": [],
         "operation_contract": {
+          "contract": {},
+          "operation": {},
           "route": {
             "id": 101
           },
@@ -234,7 +291,7 @@
             "route_id": 101,
             "version": "v1"
           },
-          "version": "v1"
+          "version": "operation-v5"
         },
         "quote": {
           "amounts": {
@@ -242,10 +299,15 @@
             "receive": "110.200"
           },
           "rate": {
+            "modes": {},
             "value": "220.4"
           },
           "route": {
             "id": 101
+          },
+          "selector_fees": {
+            "mode": "single",
+            "options": []
           }
         },
         "requirements": {},
@@ -297,7 +359,9 @@
   },
   "Files.Begin": {
     "upload_intent": {
-      "allowed_extensions": ["jpg"],
+      "allowed_extensions": [
+        "jpg"
+      ],
       "file": {},
       "id": 1,
       "max_bytes": 1048576,
@@ -308,7 +372,9 @@
   },
   "Files.Commit": {
     "upload_intent": {
-      "allowed_extensions": ["txt"],
+      "allowed_extensions": [
+        "txt"
+      ],
       "file": {
         "checksum": "70188c6d5727258bc3906aed0c5e8980e5c257ef9a18d7334f7e0429863b2193",
         "mime": "text/plain",
@@ -331,25 +397,6 @@
       "purpose": "identity_verification",
       "status": "pending",
       "uuid": "70df4c90-2e0c-4f51-bf22-675fb00c6210"
-    }
-  },
-  "History.Get": {
-    "amounts": {
-      "give": "10.00",
-      "give_with_commission": null,
-      "rate": null,
-      "receive": "20.00",
-      "receive_with_commission": null
-    },
-    "id": 1,
-    "public_id": "sample",
-    "status": {
-      "id": 91,
-      "is_final": false,
-      "is_payment_flow": false,
-      "is_problem": false,
-      "key": "provider_future_state",
-      "name": "Review"
     }
   },
   "History.List": [
@@ -499,27 +546,6 @@
       }
     }
   },
-  "Orders.CancelByDelete": {
-    "order": {
-      "amounts": {
-        "give": "10.00",
-        "give_with_commission": null,
-        "rate": null,
-        "receive": "20.00",
-        "receive_with_commission": null
-      },
-      "id": 1,
-      "public_id": "sample",
-      "status": {
-        "id": 91,
-        "is_final": false,
-        "is_payment_flow": false,
-        "is_problem": false,
-        "key": "provider_future_state",
-        "name": "Review"
-      }
-    }
-  },
   "Orders.Confirm": {
     "order": {
       "amounts": {
@@ -551,35 +577,6 @@
     },
     "id": 1,
     "public_id": "sample",
-    "status": {
-      "id": 91,
-      "is_final": false,
-      "is_payment_flow": false,
-      "is_problem": false,
-      "key": "provider_future_state",
-      "name": "Review"
-    }
-  },
-  "Orders.Status": {
-    "order": {
-      "amounts": {
-        "give": "10.00",
-        "give_with_commission": null,
-        "rate": null,
-        "receive": "20.00",
-        "receive_with_commission": null
-      },
-      "id": 1,
-      "public_id": "sample",
-      "status": {
-        "id": 91,
-        "is_final": false,
-        "is_payment_flow": false,
-        "is_problem": false,
-        "key": "provider_future_state",
-        "name": "Review"
-      }
-    },
     "status": {
       "id": 91,
       "is_final": false,

@@ -21,10 +21,10 @@ func main() {
 			return err
 		}
 		quote := preview.Data.Quote
-		return demo.Print(map[string]string{
-			"give":    quote.Amounts.Give,
-			"receive": quote.Amounts.Receive,
-			"rate":    quote.Rate.Value,
-		})
+		return demo.Print(struct {
+			Give    string  `json:"give"`
+			Receive string  `json:"receive"`
+			Rate    *string `json:"rate,omitempty"`
+		}{Give: quote.Amounts.Give, Receive: quote.Amounts.Receive, Rate: quote.Rate.Value})
 	})
 }

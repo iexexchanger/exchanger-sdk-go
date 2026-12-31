@@ -100,8 +100,9 @@ func decodingError(meta Metadata, message string) error {
 	return &ProtocolError{Meta: meta, Reason: message}
 }
 
-// APIError preserves the machine-readable code, localized message, optional
-// details and original failure document. All these fields are untrusted and
+// APIError preserves the machine-readable code, localized message and original
+// failure document. Details contains a JSON object or the literal null.
+// All these fields are untrusted and
 // may contain personal data. Inspect them explicitly instead of logging them.
 type APIError struct {
 	Meta    Metadata        `json:"-"`

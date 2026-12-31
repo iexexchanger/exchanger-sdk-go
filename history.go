@@ -101,20 +101,3 @@ func (service *History) Pages(
 		options,
 	)
 }
-
-// Get retrieves one order from the authenticated history using an ID, public
-// number or tracking reference.
-//
-// Use this lookup to reconcile an imported row with the latest server record.
-// If the account cannot access the order, no substitute row is returned. Keep
-// customer details out of import logs.
-func (service *History) Get(ctx context.Context, order string, options ...Options) (*Result[Order], error) {
-	return perform[Order](
-		ctx,
-		service.session,
-		operation.HistoryGet,
-		arguments{Path: map[string]string{"order": order}},
-		checkOrder,
-		options,
-	)
-}

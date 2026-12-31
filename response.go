@@ -88,15 +88,19 @@ func (s *session) decode(raw []byte, meta Metadata) (response, error) {
 		if meta.HTTPStatus < 400 || meta.HTTPStatus > 599 || json.Unmarshal(envelope["code"], &status) != nil || status != meta.HTTPStatus {
 			return response{}, decodingError(meta, "inconsistent API error status")
 		}
-		var failure struct {
-			Code    string          `json:"code"`
-			Details json.RawMessage `json:"details"`
-		}
-		if json.Unmarshal(envelope["error"], &failure) != nil || failure.Code == "" {
+		var failure map[string]json.RawMessage
+		var code string
+		if json.Unmarshal(envelope["error"], &failure) != nil || json.Unmarshal(failure["code"], &code) != nil || code == "" {
 			return response{}, decodingError(meta, "invalid API error response")
 		}
+		// The enclosing document is already valid JSON. Inspect the exact token
+		// without decoding installation-specific fields or rounding numeric IDs.
+		details := failure["details"]
+		if len(details) == 0 || (details[0] != '{' && !bytes.Equal(details, []byte("null"))) {
+			return response{}, decodingError(meta, "missing or invalid API error details")
+		}
 		return response{}, &APIError{
-			Meta: meta, Code: failure.Code, Message: meta.Message, Details: failure.Details, Raw: raw,
+			Meta: meta, Code: code, Message: meta.Message, Details: details, Raw: raw,
 		}
 	default:
 		return response{}, decodingError(meta, "unknown or missing response state")

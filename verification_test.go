@@ -55,6 +55,8 @@ func TestVerificationEvidenceLimits(t *testing.T) {
 		}
 	}
 	for _, identity := range []exchanger.IdentityInput{
+		{},
+		{Fields: exchanger.Fields{}, FileIntentsByField: map[string][]string{}},
 		{Fields: fields},
 		{FileIntentsByField: groups},
 		{FileIntentsByField: map[string][]string{"photos": ids}},
@@ -86,7 +88,7 @@ func TestVerificationEvidenceLimits(t *testing.T) {
 	if _, err := client.Verification.SubmitIdentity(ctx, identity); err != nil {
 		t.Fatal(err)
 	}
-	card := exchanger.CardInput{CardNumber: "1234", FileIntent: ids[0], AdditionalFileIntents: ids[1:6]}
+	card := exchanger.CardInput{Order: new("linked-order"), CardNumber: "1234", FileIntent: ids[0], AdditionalFileIntents: ids[1:6]}
 	if _, err := client.Verification.SubmitCard(ctx, card); err != nil {
 		t.Fatal(err)
 	}
@@ -109,8 +111,8 @@ func TestVerificationUploadReferences(t *testing.T) {
 			t.Fatal("identity accepted a document without an upload UUID")
 		}
 		for _, card := range []exchanger.CardInput{
-			{CardNumber: "1234", FileIntent: reference},
-			{CardNumber: "1234", FileIntent: valid, AdditionalFileIntents: []string{reference}},
+			{Order: new("order"), CardNumber: "1234", FileIntent: reference},
+			{Order: new("order"), CardNumber: "1234", FileIntent: valid, AdditionalFileIntents: []string{reference}},
 		} {
 			_, direct = client.Verification.SubmitCard(ctx, card)
 			_, linked = client.Verification.Submit(ctx, "order", exchanger.VerificationInput{Card: &card})

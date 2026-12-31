@@ -2,7 +2,6 @@ package exchanger_test
 
 import (
 	"bufio"
-	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
@@ -157,7 +156,7 @@ func (s sandboxScenario) checkPlatform(t *testing.T) {
 
 	routePage, err := s.client.Catalog.Routes(ctx, exchanger.RouteQuery{Window: exchanger.Window{PerPage: 1}, Sort: "-id"})
 	requireSandboxCall(t, "route listing", err)
-	capabilities, err := s.client.Catalog.Capabilities(ctx, s.credentials.RouteID)
+	capabilities, err := s.client.Catalog.Capabilities(ctx, exchanger.Selector{RouteID: s.credentials.RouteID})
 	requireSandboxCall(t, "route capabilities", err)
 	if routePage.Meta.Pagination == nil || routePage.Meta.Pagination.PerPage != 1 ||
 		capabilities.Data.Capabilities.RouteID != s.credentials.RouteID {
@@ -193,7 +192,7 @@ func (s sandboxScenario) checkExchange(t *testing.T) {
 	input.Snapshot = &quote.Data.Snapshot
 	preflight, err := s.client.Exchange.Preflight(ctx, input)
 	requireSandboxCall(t, "order preflight", err)
-	if !preflight.Data.Preflight.Allowed || !preflight.Data.Preflight.CanCreateOrder {
+	if !preflight.Data.Preflight.Allowed {
 		t.Fatalf("synthetic order failed preflight with %d validation issues", len(preflight.Data.Preflight.ValidationIssues))
 	}
 
@@ -256,7 +255,7 @@ func (s sandboxScenario) orderRequest() exchanger.OrderInput {
 }
 
 // checkOrderVariants checks that simulation creates only an event, then calls
-// each supported cancellation verb on a separate fresh order. Both the
+// cancellation by public number and tracking reference. Both the
 // tracking lookup and the paginated history must reflect the cancellations.
 func (s sandboxScenario) checkOrderVariants(t *testing.T) {
 	ctx := t.Context()
@@ -265,19 +264,13 @@ func (s sandboxScenario) checkOrderVariants(t *testing.T) {
 	requireSandboxCall(t, "simulate exchange order", err)
 	result := simulated.Data.Simulation
 	if result.ID == "" || result.EventID == "" || result.WillCreateOrder || result.CreatedTaskID != nil ||
-		!result.Preflight.CanCreateOrder {
+		!result.Preflight.Allowed {
 		t.Fatal("simulation did not return its preflight and independent event")
 	}
 
 	var canceledIDs []int64
-	for _, variant := range []struct {
-		name string
-		run  func(context.Context, string, ...exchanger.Options) (*exchanger.Result[exchanger.OrderReceipt], error)
-	}{
-		{name: "post", run: s.client.Orders.Cancel},
-		{name: "delete", run: s.client.Orders.CancelByDelete},
-	} {
-		t.Run(variant.name, func(t *testing.T) {
+	for _, reference := range []string{"tracking", "public"} {
+		t.Run(reference, func(t *testing.T) {
 			ctx := t.Context()
 			created, err := s.client.Exchange.Submit(ctx, input, "go-cancel-"+rand.Text())
 			requireSandboxCall(t, "create order for cancellation", err)
@@ -285,7 +278,11 @@ func (s sandboxScenario) checkOrderVariants(t *testing.T) {
 			if order.ID <= 0 || order.TrackingID == nil || *order.TrackingID == "" {
 				t.Fatal("cancellation fixture did not return a tracked order")
 			}
-			canceled, err := variant.run(ctx, *order.TrackingID)
+			identifier := *order.TrackingID
+			if reference == "public" {
+				identifier = order.PublicID
+			}
+			canceled, err := s.client.Orders.Cancel(ctx, identifier)
 			requireSandboxCall(t, "cancel order", err)
 			if canceled.Data.Order.ID != order.ID || canceled.Data.Order.Status.Key != "canceled_by_user" {
 				t.Fatal("cancel did not move the created order to the customer-canceled state")
@@ -299,7 +296,7 @@ func (s sandboxScenario) checkOrderVariants(t *testing.T) {
 		})
 	}
 	if len(canceledIDs) != 2 || canceledIDs[0] == canceledIDs[1] {
-		t.Fatal("the two cancellation routes must operate on distinct orders")
+		t.Fatal("cancellation by each reference must operate on a distinct order")
 	}
 
 	query := exchanger.OrderQuery{Window: exchanger.Window{Mode: "cursor", PerPage: 1}, Sort: "-id"}

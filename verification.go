@@ -198,7 +198,7 @@ func (service *Verification) IdentityActions(
 // SubmitCard creates a card or account verification using the primary committed
 // photo and any allowed additional photos.
 //
-// Supply a number and the context requested by the current rules. The result
+// Supply a number and either an order reference or a currency ID. The result
 // includes a masked value and review state. If submission times out, check the
 // order's current requirements before uploading the same evidence again. Do not
 // log CardInput or the raw upload references.

@@ -49,15 +49,13 @@ func main() {
 			issues = append(issues, issue{Field: problem.Field, Code: problem.Code})
 		}
 		return demo.Print(struct {
-			Allowed        bool     `json:"allowed"`
-			CanCreateOrder bool     `json:"can_create_order"`
-			Missing        []string `json:"missing_fields"`
-			Issues         []issue  `json:"validation_issues"`
+			Allowed bool     `json:"allowed"`
+			Missing []string `json:"missing_fields"`
+			Issues  []issue  `json:"validation_issues"`
 		}{
-			Allowed:        review.Allowed,
-			CanCreateOrder: review.CanCreateOrder,
-			Missing:        missing,
-			Issues:         issues,
+			Allowed: review.Allowed,
+			Missing: missing,
+			Issues:  issues,
 		})
 	})
 }

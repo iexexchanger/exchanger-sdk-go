@@ -12,6 +12,10 @@ import (
 // type. Numbers should be encoded from exact decimal strings.
 type Fields map[string]json.RawMessage
 
+// maxSelectedFees matches the number of choices the pricing engine can apply
+// to one calculation. Reject larger lists instead of quoting a partial set.
+const maxSelectedFees = 128
+
 // FeeChoice selects an option advertised by the route. Scope disambiguates
 // fee identifiers when a route exposes multiple selection groups. Use
 // "common" or "individual" when the option specifies a scope.
@@ -24,6 +28,10 @@ type FeeChoice struct {
 // Use a route identifier alone or select each side of a currency pair by
 // one ID or one code. Amount is a positive plain decimal string. Exponent
 // notation and locale-specific separators are invalid.
+//
+// Leave TypeRate empty to use the route default. For a selectable rate,
+// set it to "fixed" or "floating" and keep that choice through submission.
+// Include up to 128 fee choices. The SDK never trims a larger list.
 type QuoteInput struct {
 	confidential
 	RouteID                  int64           `json:"route_id,omitempty"`
@@ -150,8 +158,8 @@ func orderField(name string) bool {
 }
 
 // verifyOrderReplay inspects the saved document without changing any bytes.
-// Another SDK may have written a numeric rate selector. Read it separately
-// so the same validation applies to its string and integer representations.
+// A pointer distinguishes an omitted or null rate from an empty string.
+// Only the former leaves the rate choice to the server.
 func verifyOrderReplay(body json.RawMessage, maxBytes int64) error {
 	supplied := make(map[string]bool)
 	if err := validateJSONFields(body, maxBytes, func(name string) bool {
@@ -162,10 +170,13 @@ func verifyOrderReplay(body json.RawMessage, maxBytes int64) error {
 	}
 	var saved struct {
 		OrderInput
-		Rate    json.RawMessage              `json:"type_rate"`
-		Outcome *string                      `json:"outcome_amount"`
-		Fees    []map[string]json.RawMessage `json:"selected_fees"`
-		Cash    map[string]json.RawMessage   `json:"handover"`
+		Rate       *string                      `json:"type_rate"`
+		City       *int64                       `json:"city_id"`
+		Country    *string                      `json:"country"`
+		Agreements map[string]*bool             `json:"checkbox_agreements"`
+		Outcome    *string                      `json:"outcome_amount"`
+		Fees       []map[string]json.RawMessage `json:"selected_fees"`
+		Cash       map[string]json.RawMessage   `json:"handover"`
 	}
 	if err := json.Unmarshal(body, &saved); err != nil {
 		return validationError("invalid saved order")
@@ -177,6 +188,22 @@ func verifyOrderReplay(body json.RawMessage, maxBytes int64) error {
 		(supplied["to_currency_id"] && saved.ToCurrencyID <= 0) ||
 		(supplied["from"] && !present(saved.From)) || (supplied["to"] && !present(saved.To)) {
 		return validationError("invalid saved route selector")
+	}
+	// Decoding null into a plain bool or int silently produces a zero value.
+	// Keep the wire distinction until each optional choice has been checked.
+	if saved.City != nil && *saved.City <= 0 {
+		return validationError("invalid saved city identifier")
+	}
+	if saved.Country != nil && !countryPattern.MatchString(*saved.Country) {
+		return validationError("invalid saved country code")
+	}
+	if supplied["checkbox_agreements"] && saved.Agreements == nil {
+		return validationError("checkbox agreements must be an object")
+	}
+	for _, agreed := range saved.Agreements {
+		if agreed == nil {
+			return validationError("each checkbox answer must be a boolean")
+		}
 	}
 	if supplied["selected_fees"] && saved.Fees == nil {
 		return validationError("selected fees must be an array")
@@ -210,15 +237,11 @@ func verifyOrderReplay(body json.RawMessage, maxBytes int64) error {
 		}
 		saved.Handover = choice
 	}
-	switch string(saved.Rate) {
-	case "", "null":
-		// An omitted or null selector leaves the route default in effect.
-	case "0", "1":
-		saved.TypeRate = string(saved.Rate)
-	default:
-		if json.Unmarshal(saved.Rate, &saved.TypeRate) != nil || saved.TypeRate == "" {
+	if saved.Rate != nil {
+		if *saved.Rate == "" {
 			return validationError("invalid saved rate mode")
 		}
+		saved.TypeRate = *saved.Rate
 	}
 	return saved.OrderInput.validate()
 }
@@ -279,6 +302,10 @@ func verifyPayoutReplay(body json.RawMessage, maxBytes int64) (int64, error) {
 	return input.CurrencyID, nil
 }
 
+// countryPattern limits a country selection to the two ASCII letters
+// accepted by checkout, while a missing choice uses the route's own defaults.
+var countryPattern = regexp.MustCompile(`^[A-Za-z]{2}$`)
+
 var decimalPattern = regexp.MustCompile(`^[0-9]+([.][0-9]+)?$`)
 var withdrawalPattern = regexp.MustCompile(`^[0-9]{1,30}([.][0-9]{1,18})?$`)
 
@@ -302,6 +329,9 @@ func present(values ...string) bool {
 // completePair accepts an explicit route alone or one selector per currency.
 // The source and destination may use different kinds of selector.
 func completePair(route, fromID, toID int64, from, to string) bool {
+	if utf8.RuneCountInString(from) > 64 || utf8.RuneCountInString(to) > 64 {
+		return false
+	}
 	if min(route, fromID, toID) < 0 || (from != "" && !present(from)) || (to != "" && !present(to)) {
 		return false
 	}
@@ -323,10 +353,14 @@ func (input QuoteInput) validate() error {
 	if !completePair(input.RouteID, input.FromCurrencyID, input.ToCurrencyID, input.From, input.To) {
 		return validationError("select a route or both exchange currencies")
 	}
-	switch input.TypeRate {
-	case "", "fixed", "floating", "0", "1":
-	default:
-		return validationError("rate mode must be fixed, floating, 0 or 1")
+	if input.TypeRate != "" && !rateMode(input.TypeRate) {
+		return validationError("rate mode must be fixed or floating")
+	}
+	if utf8.RuneCountInString(input.PromoCode) > 64 {
+		return validationError("promo code exceeds 64 characters")
+	}
+	if len(input.SelectedFees) > maxSelectedFees {
+		return validationError("select at most 128 fees")
 	}
 	for _, fee := range input.SelectedFees {
 		if fee.ID <= 0 {
@@ -344,6 +378,15 @@ func (input QuoteInput) validate() error {
 func (input OrderInput) validate() error {
 	if err := input.QuoteInput.validate(); err != nil {
 		return err
+	}
+	if input.Country != "" && !countryPattern.MatchString(input.Country) {
+		return validationError("country must contain two ASCII letters")
+	}
+	if utf8.RuneCountInString(input.IncomeAccount) > 255 || utf8.RuneCountInString(input.OutcomeAccount) > 255 {
+		return validationError("exchange accounts must fit within 255 characters each")
+	}
+	if utf8.RuneCountInString(input.DeviceType) > 32 {
+		return validationError("device type exceeds 32 characters")
 	}
 	if input.OutcomeAmount != "" && !positiveDecimal(input.OutcomeAmount) {
 		return validationError("invalid outcome amount")

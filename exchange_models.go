@@ -1,8 +1,6 @@
 package exchanger
 
-import (
-	"encoding/json"
-)
+import "encoding/json"
 
 // ExchangeQuoteAmounts preserves the give and receive amounts as decimal strings.
 //
@@ -12,51 +10,38 @@ type ExchangeQuoteAmounts struct {
 	Receive string `json:"receive"`
 }
 
+// ExchangeQuoteRateMode pairs the exact value of one rate with its localized
+// display text. The key in Modes identifies the fixed or floating option.
+type ExchangeQuoteRateMode struct {
+	Value   string `json:"value"`
+	Display string `json:"display"`
+}
+
 // ExchangeQuoteRate describes the effective rate used for this calculation.
-//
-// Display text can be localized, while the numeric value retains its decimal
-// spelling.
+// Read Value for the exact price when provided. A nil value means the
+// installation omitted that field. The localized Display text is unsuitable
+// for arithmetic. Selected may be nil even when both modes are available.
 type ExchangeQuoteRate struct {
-	Display  string                      `json:"display"`
-	Value    string                      `json:"value"`
-	Source   string                      `json:"source"`
-	Selected *string                     `json:"selected"`
-	Modes    Dictionary[json.RawMessage] `json:"modes"`
+	Display  *string                          `json:"display"`
+	Value    *string                          `json:"value"`
+	Source   *string                          `json:"source"`
+	Selected *string                          `json:"selected"`
+	Modes    map[string]ExchangeQuoteRateMode `json:"modes"`
 }
 
 // ExchangeQuoteBaseRate describes the underlying rate when it is available.
 //
 // A route can withhold its base price while still providing a usable final quote.
+// Available stays nil when the server omits the flag on a normal price. An
+// explicit false records an unavailable base price with no display or value.
 type ExchangeQuoteBaseRate struct {
-	Display   *string                     `json:"display"`
-	Value     *string                     `json:"value"`
-	Available bool                        `json:"available"`
-	Source    string                      `json:"source"`
-	Selected  *string                     `json:"selected"`
-	Modes     Dictionary[json.RawMessage] `json:"modes"`
-	Note      string                      `json:"note"`
-}
-
-// UnmarshalJSON applies the base rate's availability rule to every quote,
-// including quotes nested in preflight and simulation results. A published
-// value is available by default. City-specific pricing can instead return
-// an explicit false flag with null display and value fields.
-func (rate *ExchangeQuoteBaseRate) UnmarshalJSON(data []byte) error {
-	// fields avoids recursion while keeping the declared JSON field names.
-	type fields ExchangeQuoteBaseRate
-	var wire struct {
-		fields
-		Available *bool `json:"available"`
-	}
-	if err := json.Unmarshal(data, &wire); err != nil {
-		return err
-	}
-	wire.fields.Available = wire.Value != nil
-	if wire.Available != nil {
-		wire.fields.Available = *wire.Available
-	}
-	*rate = ExchangeQuoteBaseRate(wire.fields)
-	return nil
+	Display   *string                          `json:"display"`
+	Value     *string                          `json:"value"`
+	Available *bool                            `json:"available"`
+	Source    *string                          `json:"source"`
+	Selected  *string                          `json:"selected"`
+	Modes     map[string]ExchangeQuoteRateMode `json:"modes"`
+	Note      *string                          `json:"note"`
 }
 
 // ExchangeSelectedFee identifies a selected charge within its fee scope.
@@ -73,9 +58,7 @@ type ExchangeSelectedFee struct {
 // The server determines the actual adjustment amounts.
 type ExchangeQuoteAdjustments struct {
 	CityID                   *int64                `json:"city_id"`
-	SelectedFeeType          *string               `json:"selected_fee_type"`
 	SelectedFees             []ExchangeSelectedFee `json:"selected_fees"`
-	SelectorFees             []json.RawMessage     `json:"selector_fees"`
 	CheckboxFees             []json.RawMessage     `json:"checkbox_fees"`
 	CardVerificationRequired bool                  `json:"card_verification_required"`
 }
@@ -102,7 +85,6 @@ type ExchangeQuote struct {
 	BaseRate     ExchangeQuoteBaseRate    `json:"base_rate"`
 	Adjustments  ExchangeQuoteAdjustments `json:"adjustments"`
 	Promo        ExchangeQuotePromo       `json:"promo"`
-	TaskPayload  json.RawMessage          `json:"task_payload"`
 }
 
 // QuoteResult binds a calculated quote to the route snapshot used to produce it.
@@ -152,7 +134,6 @@ type ExchangeOrderPreflight struct {
 	Checks            PreflightChecks          `json:"checks"`
 	ValidationIssues  []APIIssue               `json:"validation_issues"`
 	Allowed           bool                     `json:"allowed"`
-	CanCreateOrder    bool                     `json:"can_create_order"`
 	MissingFields     []MissingField           `json:"missing_fields"`
 	ValidationErrors  Dictionary[[]string]     `json:"validation_errors"`
 	Quote             ExchangeQuote            `json:"quote"`

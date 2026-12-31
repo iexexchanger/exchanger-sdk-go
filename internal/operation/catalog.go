@@ -175,7 +175,7 @@ var CatalogRoute = Definition{
 }
 
 // CatalogResolve defines a signed GET request.
-// Show exchange route details by currency pair.
+// Resolve an exchange route by ID or currency pair.
 var CatalogResolve = Definition{
 	Method:      "GET",
 	Path:        "/private/exchange/routes/details",
@@ -184,41 +184,11 @@ var CatalogResolve = Definition{
 	Body:        "none",
 }
 
-// CatalogDetails defines a signed GET request.
-// Show exchange route details by id.
-var CatalogDetails = Definition{
-	Method:      "GET",
-	Path:        "/private/exchange/routes/{route}/details",
-	Signed:      true,
-	KeyRequired: false,
-	Body:        "none",
-}
-
 // CatalogCapabilities defines a signed GET request.
-// Show route capability matrix by id.
+// Get route capabilities by ID or currency pair.
 var CatalogCapabilities = Definition{
 	Method:      "GET",
-	Path:        "/private/exchange/routes/{route}/capabilities",
-	Signed:      true,
-	KeyRequired: false,
-	Body:        "none",
-}
-
-// CatalogPairDetails defines a signed GET request.
-// Show exchange route details by selected currency pair ids.
-var CatalogPairDetails = Definition{
-	Method:      "GET",
-	Path:        "/private/exchange/routes/{from}/{to}/details",
-	Signed:      true,
-	KeyRequired: false,
-	Body:        "none",
-}
-
-// CatalogPairCapabilities defines a signed GET request.
-// Show route capability matrix by selected currency pair ids.
-var CatalogPairCapabilities = Definition{
-	Method:      "GET",
-	Path:        "/private/exchange/routes/{from}/{to}/capabilities",
+	Path:        "/private/exchange/routes/capabilities",
 	Signed:      true,
 	KeyRequired: false,
 	Body:        "none",
@@ -269,26 +239,6 @@ var ExchangeSubmit = Definition{
 var OrdersFind = Definition{
 	Method:      "GET",
 	Path:        "/private/exchange/orders/{order}",
-	Signed:      true,
-	KeyRequired: false,
-	Body:        "none",
-}
-
-// OrdersCancelByDelete defines a signed DELETE request.
-// Cancel current client exchange order.
-var OrdersCancelByDelete = Definition{
-	Method:      "DELETE",
-	Path:        "/private/exchange/orders/{order}",
-	Signed:      true,
-	KeyRequired: false,
-	Body:        "none",
-}
-
-// OrdersStatus defines a signed GET request.
-// Show compact order status.
-var OrdersStatus = Definition{
-	Method:      "GET",
-	Path:        "/private/exchange/orders/{order}/status",
 	Signed:      true,
 	KeyRequired: false,
 	Body:        "none",
@@ -359,16 +309,6 @@ var HistoryStatuses = Definition{
 var HistoryList = Definition{
 	Method:      "GET",
 	Path:        "/private/orders",
-	Signed:      true,
-	KeyRequired: false,
-	Body:        "none",
-}
-
-// HistoryGet defines a signed GET request.
-// Show one current client order.
-var HistoryGet = Definition{
-	Method:      "GET",
-	Path:        "/private/orders/{order}",
 	Signed:      true,
 	KeyRequired: false,
 	Body:        "none",

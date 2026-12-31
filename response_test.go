@@ -523,3 +523,34 @@ func TestErrorStatusConsistency(t *testing.T) {
 		}
 	}
 }
+
+// TestErrorDetailShape distinguishes a documented null detail from a missing
+// field. Preserving the original detail bytes lets applications decode new
+// validation keys and large numeric identifiers without losing precision.
+func TestErrorDetailShape(t *testing.T) {
+	for _, detail := range []string{"", "null", `{"account":9223372036854775807}`, "false", "[]", "1", `"text"`} {
+		member := ""
+		if detail != "" {
+			member = `,"details":` + detail
+		}
+		failure := `{"state":1,"message":"Отказ","code":422,"error":{"code":"new_code"` + member + `},"meta":{"request_id":"err","correlation_id":"test","timestamp":"2026-01-01T00:00:00Z"}}`
+		client := wireSession(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			if _, err := io.WriteString(w, failure); err != nil {
+				t.Error(err)
+			}
+		})
+		_, err := client.execute(t.Context(), operation.SystemAuthenticate, arguments{})
+		if detail == "null" || strings.HasPrefix(detail, "{") {
+			var api *APIError
+			if !errors.As(err, &api) || api.Code != "new_code" || api.Message != "Отказ" || string(api.Details) != detail {
+				t.Errorf("lost API error detail: %v", err)
+			}
+			continue
+		}
+		var protocol *ProtocolError
+		if !errors.As(err, &protocol) || protocol.Meta.RequestID != "err" {
+			t.Errorf("invalid details accepted or trace lost: %s", detail)
+		}
+	}
+}

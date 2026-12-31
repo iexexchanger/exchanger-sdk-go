@@ -451,31 +451,13 @@
     "content_type": null,
     "body_required": false,
     "requires_key": false,
-    "summary": "Show exchange route details by currency pair"
+    "summary": "Resolve an exchange route by ID or currency pair"
   },
-  "getPrivateExchangeRoutesByRouteDetails": {
+  "getPrivateExchangeRoutesCapabilities": {
     "method": "GET",
-    "path": "/private/exchange/routes/{route}/details",
-    "sample_path": "/private/exchange/routes/101/details",
-    "path_parameters": {
-      "route": 101
-    },
-    "signed": true,
-    "scopes": [
-      "public-api:exchange:routes:read"
-    ],
-    "content_type": null,
-    "body_required": false,
-    "requires_key": false,
-    "summary": "Show exchange route details by id"
-  },
-  "getPrivateExchangeRoutesByRouteCapabilities": {
-    "method": "GET",
-    "path": "/private/exchange/routes/{route}/capabilities",
-    "sample_path": "/private/exchange/routes/101/capabilities",
-    "path_parameters": {
-      "route": 101
-    },
+    "path": "/private/exchange/routes/capabilities",
+    "sample_path": "/private/exchange/routes/capabilities",
+    "path_parameters": {},
     "signed": true,
     "scopes": [
       "public-api:exchange:capabilities:read",
@@ -484,42 +466,7 @@
     "content_type": null,
     "body_required": false,
     "requires_key": false,
-    "summary": "Show route capability matrix by id"
-  },
-  "getPrivateExchangeRoutesByFromByToDetails": {
-    "method": "GET",
-    "path": "/private/exchange/routes/{from}/{to}/details",
-    "sample_path": "/private/exchange/routes/101/102/details",
-    "path_parameters": {
-      "from": 101,
-      "to": 102
-    },
-    "signed": true,
-    "scopes": [
-      "public-api:exchange:routes:read"
-    ],
-    "content_type": null,
-    "body_required": false,
-    "requires_key": false,
-    "summary": "Show exchange route details by selected currency pair ids"
-  },
-  "getPrivateExchangeRoutesByFromByToCapabilities": {
-    "method": "GET",
-    "path": "/private/exchange/routes/{from}/{to}/capabilities",
-    "sample_path": "/private/exchange/routes/101/102/capabilities",
-    "path_parameters": {
-      "from": 101,
-      "to": 102
-    },
-    "signed": true,
-    "scopes": [
-      "public-api:exchange:capabilities:read",
-      "public-api:exchange:routes:read"
-    ],
-    "content_type": null,
-    "body_required": false,
-    "requires_key": false,
-    "summary": "Show route capability matrix by selected currency pair ids"
+    "summary": "Get route capabilities by ID or currency pair"
   },
   "postPrivateExchangeQuotes": {
     "method": "POST",
@@ -580,39 +527,6 @@
     "body_required": false,
     "requires_key": false,
     "summary": "Show current client exchange order"
-  },
-  "deletePrivateExchangeOrdersByOrder": {
-    "method": "DELETE",
-    "path": "/private/exchange/orders/{order}",
-    "sample_path": "/private/exchange/orders/sdk-fixture",
-    "path_parameters": {
-      "order": "sdk-fixture"
-    },
-    "signed": true,
-    "scopes": [
-      "public-api:exchange:orders:cancel"
-    ],
-    "content_type": null,
-    "body_required": false,
-    "requires_key": false,
-    "summary": "Cancel current client exchange order"
-  },
-  "getPrivateExchangeOrdersByOrderStatus": {
-    "method": "GET",
-    "path": "/private/exchange/orders/{order}/status",
-    "sample_path": "/private/exchange/orders/sdk-fixture/status",
-    "path_parameters": {
-      "order": "sdk-fixture"
-    },
-    "signed": true,
-    "scopes": [
-      "public-api:orders:detail:read",
-      "public-api:orders:read"
-    ],
-    "content_type": null,
-    "body_required": false,
-    "requires_key": false,
-    "summary": "Show compact order status"
   },
   "getPrivateExchangeOrdersByOrderActions": {
     "method": "GET",
@@ -967,23 +881,6 @@
     "body_required": false,
     "requires_key": false,
     "summary": "List current client orders"
-  },
-  "getPrivateOrdersByOrder": {
-    "method": "GET",
-    "path": "/private/orders/{order}",
-    "sample_path": "/private/orders/sdk-fixture",
-    "path_parameters": {
-      "order": "sdk-fixture"
-    },
-    "signed": true,
-    "scopes": [
-      "public-api:orders:detail:read",
-      "public-api:orders:read"
-    ],
-    "content_type": null,
-    "body_required": false,
-    "requires_key": false,
-    "summary": "Show one current client order"
   },
   "getPrivatePartner": {
     "method": "GET",

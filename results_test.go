@@ -125,27 +125,73 @@ func TestIncompleteProjections(t *testing.T) {
 		"Registry.PublicContracts": {`{"contracts":[{}]}`},
 		"Registry.Schemas":         {`{"schemas":[null]}`},
 		"Registry.Schema":          {`{"schema":null}`},
-		"Catalog.Route":            {`{"id":0}`, `{"id":102}`},
-		"Catalog.Routes":           {`[{"id":42},{}]`},
-		"Catalog.PaymentSystems":   {`[{"id":1,"type":"currency"}]`},
-		"Catalog.Capabilities":     {`{"capabilities":{"version":"v1","route_id":101,"status":{},"actions":{},"amounts":{},"fields":[],"endpoints":{},"snapshot":{}}}`},
+		"Catalog.Route": {
+			`{"id":0}`, `{"id":102}`,
+			change("Catalog.Route", `"default": "floating"`, `"default": "0"`),
+			change("Catalog.Route", `"selectable": true`, `"selectable": false`),
+			change("Catalog.Route", `"selectable": true`, `"selectable": null`),
+			change("Catalog.Route", `"course": "220.4",`, ""),
+			change("Catalog.Route", `"modes":`, `"missing":`),
+			change("Catalog.Route", `"fixed":`, `"0":`),
+			change("Catalog.Route", `"fee": null,`, ""),
+			change("Catalog.Route", `"fee": "+10%"`, `"fee": 10`),
+			change("Catalog.Route", `"is_displayed": false`, `"is_displayed": null`),
+		},
+		"Catalog.Routes": {
+			`[{"id":42},{}]`,
+			change("Catalog.Routes", `"modes": {}`, `"modes": []`),
+			change("Catalog.Routes", `"modes": {}`, `"modes": null`),
+			change("Catalog.Routes", `"selectable": false`, `"selectable": true`),
+		},
+		"Catalog.PaymentSystems": {`[{"id":1,"type":"currency"}]`},
+		"Catalog.Capabilities": {
+			`{"capabilities":{"version":"v1","route_id":101,"status":{},"actions":{},"amounts":{},"fields":[],"endpoints":{},"snapshot":{}}}`,
+			change("Catalog.Capabilities", `"description": "Choose a rate"`, `"description": 1`),
+			change("Catalog.Capabilities", `"version": "operation-v5"`, `"version": ""`),
+			change("Catalog.Capabilities", `"id": 101`, `"id": 102`),
+			change("Catalog.Capabilities", "101", "102"),
+			change("Catalog.Capabilities", `"operation_contract":`, `"operation_contract": null, "other":`),
+		},
+		"Catalog.Resolve": {
+			change("Catalog.Resolve", "101", "102"),
+			change("Catalog.Resolve", `"operation": {}`, `"operation": null`),
+			change("Catalog.Resolve", `"version": "operation-v5"`, `"version": ""`),
+			change("Catalog.Resolve", `"operation": {},`, ""),
+			change("Catalog.Resolve", `"contract":`, `"other":`),
+			change("Catalog.Resolve", `"amount_side": "give"`, `"amount_side": "receive"`),
+			change("Catalog.Resolve", `"currency_fields":`, `"currency_fields": null, "replaced":`),
+		},
 		"Exchange.Submit": {
 			change("Exchange.Submit", `"id": 1,`, ""),
 			change("Exchange.Submit", `"public_id": "sample",`, ""),
 			change("Exchange.Submit", `"is_final": false,`, ""),
 			change("Exchange.Submit", `"give": "10.00"`, `"give": null`),
 		},
-		"Catalog.Resolve":    {change("Catalog.Resolve", "101", "102")},
-		"Exchange.Quote":     {change("Exchange.Quote", "101", "102")},
-		"Exchange.Preflight": {change("Exchange.Preflight", "101", "102")},
+		"Exchange.Quote": {
+			change("Exchange.Quote", "101", "102"),
+			change("Exchange.Quote", `"selected": "fixed"`, `"selected": "1"`),
+			change("Exchange.Quote", `"selected": null`, `"selected": "daily"`),
+			change("Exchange.Quote", `"value": "220.4000"`, `"value": 220.4`),
+			change("Exchange.Quote", `"display": "1:223"`, `"display": null`),
+			change("Exchange.Quote", `"floating":`, `"variable":`),
+			change("Exchange.Quote", `"modes":`, `"unknown":`),
+		},
+		"Exchange.Preflight": {
+			change("Exchange.Preflight", "101", "102"),
+			change("Exchange.Preflight", `"modes": {}`, `"modes": []`),
+			change("Exchange.Preflight", `"amounts":`, `"base_rate": {"modes":[]}, "amounts":`),
+			change("Exchange.Preflight", `"amounts":`, `"base_rate": {}, "amounts":`),
+			change("Exchange.Preflight", `"modes": {}`, `"modes": {"fixed":{"value":"1","display":"1:1"}}`),
+		},
 		"Exchange.Simulate": {
 			change("Exchange.Simulate", "101", "102"),
+			change("Exchange.Simulate", `"modes": {}`, `"modes": null`),
 			change("Exchange.Simulate", `"will_create_order": false`, `"will_create_order": true`),
 			change("Exchange.Simulate", `"checks":`, `"omitted":`),
 			change("Exchange.Simulate", `"give": "0.50"`, `"give": null`),
 		},
 		"Orders.Actions": {`{"actions":{"status":{"id":2,"key":"paid"},"transitions":[],"requirements":{}}}`},
-		"Orders.Status":  {change("Orders.Status", `"is_problem": false`, `"is_problem": null`)},
+		"Orders.Find":    {change("Orders.Find", `"is_problem": false`, `"is_problem": null`)},
 		"Orders.Summary": {change("Orders.Summary", `"is_payment_flow": false,`, "")},
 		"History.List": {
 			change("History.List", `"receive": "20.00"`, `"receive": ""`),
@@ -325,10 +371,10 @@ func TestPageLimits(t *testing.T) {
 func TestExchangeDecisions(t *testing.T) {
 	const snapshot = `{"route_id":7,"version":"v1","hash":"hash","expiry_signature":"proof",` +
 		`"generated_at":"start","expires_at":"end"}`
-	const quote = `{"route":{"id":7},"amounts":{"give":"10","receive":"20"},"rate":{"value":"2"}}`
-	const preflight = `{"allowed":false,"can_create_order":false,"checks":{"local":"failed","external":"deferred"},` +
+	const quote = `{"selector_fees":{"mode":"single","options":[]},"route":{"id":7},"amounts":{"give":"10","receive":"20"},"rate":{"value":"2","modes":{}}}`
+	const preflight = `{"allowed":false,"checks":{"local":"failed","external":"deferred"},` +
 		`"quote":` + quote + `,"snapshot":` + snapshot + `,"missing_fields":[],"validation_issues":[],"validation_errors":{},` +
-		`"operation_contract":{"version":"operation-v1","route":{"id":7},"snapshot":` + snapshot + `},"requirements":{}}`
+		`"operation_contract":{"version":"operation-v1","operation":{},"contract":{},"route":{"id":7},"snapshot":` + snapshot + `},"requirements":{}}`
 	const simulation = `{"simulation":{"id":"sim","event_id":"event","preflight":` + preflight +
 		`,"created_task_id":null,"will_create_order":false}}`
 	for _, test := range []struct {
@@ -337,7 +383,7 @@ func TestExchangeDecisions(t *testing.T) {
 		simulate    bool
 	}{
 		{`"allowed":false,`, "", false},
-		{`"can_create_order":false`, `"can_create_order":null`, false},
+		{`"allowed":false`, `"allowed":null`, false},
 		{`"give":"10"`, `"give":""`, false},
 		{`"route_id":7`, `"route_id":9`, false},
 		{`"version":"operation-v1"`, `"version":""`, false},

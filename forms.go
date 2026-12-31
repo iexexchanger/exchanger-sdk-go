@@ -7,7 +7,7 @@ import (
 	"regexp"
 )
 
-// Dictionary holds a server-defined collection keyed by field, mode or
+// Dictionary holds a server-defined collection keyed by field, city or
 // handler name. The API returns either an object or an empty array for an
 // empty collection. A nonempty array has no keys and is rejected.
 type Dictionary[T any] map[string]T

@@ -145,58 +145,33 @@ func (service *Catalog) Route(
 	)
 }
 
-// Resolve looks up operation details using a route ID or a complete source and
-// destination pair.
-//
-// Use a selector when the customer supplied currency codes or identifiers
-// instead of a route number. Read the resolved route ID from the response
-// before requesting its capabilities. An incomplete pair cannot identify a
-// direction.
+// Resolve returns the operation contract for a route ID or a currency pair.
+// Read Data.Contract for form and fee rules, Data.Route for pricing choices
+// and Data.Snapshot for the terms the customer reviewed. Refresh the contract
+// when either currency changes. An incomplete pair fails before transmission.
 func (service *Catalog) Resolve(
 	ctx context.Context,
 	query Selector,
 	options ...Options,
-) (*Result[ExchangeRouteDetail], error) {
+) (*Result[OperationContract], error) {
 	values, err := query.values()
 	if err != nil {
 		return nil, err
 	}
-	return perform[ExchangeRouteDetail](
+	return perform[OperationContract](
 		ctx,
 		service.session,
 		operation.CatalogResolve,
 		arguments{Query: values},
-		checkExchangeRouteDetailFor(query.RouteID),
+		checkOperationContractFor(query.RouteID),
 		options,
 	)
 }
 
-// Details retrieves the operation contract and route details for a known
-// direction ID.
-//
-// Use the published pricing choices and form definitions when constructing a
-// draft. Preserve any returned snapshot with the direction it describes.
-// Refresh stale terms before asking the customer to confirm them. The requested
-// route must still expose an active operation contract.
-func (service *Catalog) Details(
-	ctx context.Context,
-	routeID int64,
-	options ...Options,
-) (*Result[ExchangeRouteDetail], error) {
-	return perform[ExchangeRouteDetail](
-		ctx,
-		service.session,
-		operation.CatalogDetails,
-		arguments{
-			Path: map[string]string{"route": strconv.FormatInt(routeID, 10)},
-		},
-		checkExchangeRouteDetailFor(routeID),
-		options,
-	)
-}
-
-// Capabilities reads the available actions, field definitions and upload rules
-// for a route ID.
+// Capabilities reads the available actions, field definitions and upload
+// rules for a route ID or a currency pair. The same [Selector] works with
+// [Catalog.Resolve]. Use Data.Capabilities.RouteID to identify the direction
+// returned for a currency pair.
 //
 // Evaluate conditional requirements using answers from the same field group.
 // Fields can share keys across groups. Refresh the matrix when the form
@@ -205,73 +180,19 @@ func (service *Catalog) Details(
 // evaluated and its siblings.
 func (service *Catalog) Capabilities(
 	ctx context.Context,
-	routeID int64,
+	query Selector,
 	options ...Options,
 ) (*Result[CapabilityReport], error) {
+	values, err := query.values()
+	if err != nil {
+		return nil, err
+	}
 	return perform[CapabilityReport](
 		ctx,
 		service.session,
 		operation.CatalogCapabilities,
-		arguments{
-			Path: map[string]string{"route": strconv.FormatInt(routeID, 10)},
-		},
-		checkCapabilityReportFor(routeID),
-		options,
-	)
-}
-
-// PairDetails reads route details by the numeric IDs of the give and receive
-// currencies.
-//
-// The order of the identifiers determines the direction. Use the route and
-// contract returned for this pair rather than applying the reverse direction's
-// rates or limits. A missing pair requires a new catalog selection. Pass the
-// source as fromID and the destination as toID.
-func (service *Catalog) PairDetails(
-	ctx context.Context,
-	fromID int64,
-	toID int64,
-	options ...Options,
-) (*Result[ExchangeRouteDetail], error) {
-	return perform[ExchangeRouteDetail](
-		ctx,
-		service.session,
-		operation.CatalogPairDetails,
-		arguments{
-			Path: map[string]string{
-				"from": strconv.FormatInt(fromID, 10),
-				"to":   strconv.FormatInt(toID, 10),
-			},
-		},
-		checkExchangeRouteDetail,
-		options,
-	)
-}
-
-// PairCapabilities resolves the operation matrix for an ordered pair of
-// currency IDs.
-//
-// Use the returned route ID and field groups together when preparing a form.
-// Check file restrictions and available actions again if the customer changes
-// either side. Unsupported pairs can fail even when both currencies are listed.
-// Read Data.Capabilities.DynamicFields for the resolved direction.
-func (service *Catalog) PairCapabilities(
-	ctx context.Context,
-	fromID int64,
-	toID int64,
-	options ...Options,
-) (*Result[CapabilityReport], error) {
-	return perform[CapabilityReport](
-		ctx,
-		service.session,
-		operation.CatalogPairCapabilities,
-		arguments{
-			Path: map[string]string{
-				"from": strconv.FormatInt(fromID, 10),
-				"to":   strconv.FormatInt(toID, 10),
-			},
-		},
-		checkCapabilityReport,
+		arguments{Query: values},
+		checkCapabilityReportFor(query.RouteID),
 		options,
 	)
 }

@@ -35,46 +35,6 @@ func (service *Orders) Find(ctx context.Context, order string, options ...Option
 	)
 }
 
-// CancelByDelete requests cancellation of the identified exchange using the
-// HTTP DELETE operation.
-//
-// The result describes the order after the cancellation request. Its history
-// remains relevant. Check the current actions before attempting a transition.
-// If the response is lost, read the order before sending another cancellation.
-// Use [Orders.Cancel] for the corresponding POST action.
-func (service *Orders) CancelByDelete(
-	ctx context.Context,
-	order string,
-	options ...Options,
-) (*Result[OrderReceipt], error) {
-	return perform[OrderReceipt](
-		ctx,
-		service.session,
-		operation.OrdersCancelByDelete,
-		arguments{Path: map[string]string{"order": order}},
-		checkOrderReceipt,
-		options,
-	)
-}
-
-// Status reads the order and its current status together for a supplied order
-// reference.
-//
-// Use the returned status key and finality flag to decide whether to continue
-// polling. A customer declaration and a provider confirmation are distinct
-// signals. Read payment progress when a settlement decision matters. Use
-// [Orders.Summary] to avoid fetching the full order on each poll.
-func (service *Orders) Status(ctx context.Context, order string, options ...Options) (*Result[OrderStatus], error) {
-	return perform[OrderStatus](
-		ctx,
-		service.session,
-		operation.OrdersStatus,
-		arguments{Path: map[string]string{"order": order}},
-		checkOrderStatus,
-		options,
-	)
-}
-
 // Actions inspects the current transitions and requirements for an order
 // without applying them.
 //

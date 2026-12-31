@@ -18,6 +18,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/iexexchanger/exchanger-sdk-go/internal/jsoncheck"
 	"github.com/iexexchanger/exchanger-sdk-go/internal/operation"
 )
 
@@ -191,6 +192,10 @@ func bindPath(template string, params map[string]string) (string, error) {
 			return "", validationError("invalid path identifier")
 		}
 		switch name {
+		case "webhook", "event", "delivery":
+			if !jsoncheck.UUID(value) {
+				return "", validationError("webhook endpoints, events and deliveries require UUIDs")
+			}
 		case "route", "from", "to", "payout", "field":
 			id, err := strconv.ParseInt(value, 10, 64)
 			if err != nil || id <= 0 || strconv.FormatInt(id, 10) != value {

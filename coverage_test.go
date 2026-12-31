@@ -76,7 +76,7 @@ func TestOperationCoverage(t *testing.T) {
 				checkOperationRequest(t, request, operation)
 				output.Header().Set("Content-Type", "application/json")
 				output.WriteHeader(http.StatusUnprocessableEntity)
-				_, _ = io.WriteString(output, `{"state":1,"code":422,"message":"Contract probe","error":{"code":"sdk_contract_probe"},"meta":{"request_id":"req-1","correlation_id":"corr-1","timestamp":"2026-12-05T19:00:00Z"}}`)
+				_, _ = io.WriteString(output, `{"state":1,"code":422,"message":"Contract probe","error":{"code":"sdk_contract_probe","details":null},"meta":{"request_id":"req-1","correlation_id":"corr-1","timestamp":"2026-12-05T19:00:00Z"}}`)
 			}))
 			defer server.Close()
 
@@ -250,7 +250,7 @@ func operationValue(typ reflect.Type, value any) reflect.Value {
 		exchanger.ReviewInput{Name: "Test", Text: "Sample", OrderID: "sample-order"},
 		exchanger.UploadInput{Purpose: "identity_verification"},
 		exchanger.VerificationQuery{RouteID: 101},
-		exchanger.CardInput{CardNumber: "1234", FileIntent: "70df4c90-2e0c-4f51-bf22-675fb00c6210"},
+		exchanger.CardInput{Order: new("sample-order"), CardNumber: "1234", FileIntent: "70df4c90-2e0c-4f51-bf22-675fb00c6210"},
 		exchanger.IdentityInput{Fields: exchanger.Fields{"name": json.RawMessage(`"Sample"`)}},
 		exchanger.VerificationInput{Identity: &exchanger.IdentityInput{Fields: exchanger.Fields{"name": json.RawMessage(`"Sample"`)}}},
 		exchanger.SubscriptionInput{Name: "Sample", URL: "https://example.com/hook", Events: []string{"api.test"}},

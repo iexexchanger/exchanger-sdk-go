@@ -69,13 +69,38 @@ func TestTypedFilters(t *testing.T) {
 	}, controls)
 	requireResult(err)
 	const offset = "2026-10-01T00:00:00+04:00"
+	const eventID = "59bc1471-0038-4111-97b6-5ebb045e2aca"
 	deliveries := queryClient(t, `{"deliveries":[]}`, url.Values{
-		"filter[endpoint_id]": {"endpoint-1"}, "filter[created_to]": {offset},
+		"filter[endpoint_id]": {receiverID}, "filter[event_id]": {eventID}, "filter[created_to]": {offset},
 	})
 	_, err = deliveries.Notifications.Deliveries(ctx, exchanger.DeliveryQuery{
-		EndpointID: "endpoint-1", CreatedTo: offset,
+		EndpointID: receiverID, EventID: eventID, CreatedTo: offset,
 	}, controls)
 	requireResult(err)
+}
+
+// TestVerificationSelectors checks all three accepted forms against the
+// request URL. Empty fields must stay omitted so no second selector can
+// reach the server through default query values.
+func TestVerificationSelectors(t *testing.T) {
+	result := string(resultFixtures(t)["Verification.Requirements"])
+	controls := exchanger.Options{Locale: "ru", CorrelationID: "fixture-trace"}
+	for _, test := range []struct {
+		query exchanger.VerificationQuery
+		want  url.Values
+	}{
+		{exchanger.VerificationQuery{Order: "15"}, url.Values{"order": {"15"}}},
+		{exchanger.VerificationQuery{RouteID: 7}, url.Values{"route_id": {"7"}}},
+		{
+			exchanger.VerificationQuery{IncomePaymentSystem: 1, OutcomePaymentSystem: 2},
+			url.Values{"income_payment_system": {"1"}, "outcome_payment_system": {"2"}},
+		},
+	} {
+		client := queryClient(t, result, test.want)
+		if _, err := client.Verification.Requirements(t.Context(), test.query, controls); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // TestInvalidSelectors ensures incomplete pairs, invalid ratings and mixed
@@ -90,13 +115,21 @@ func TestInvalidSelectors(t *testing.T) {
 		{From: "USD", FromCurrencyID: 1, To: "BTC"}, {From: "USD", To: "BTC", ToCurrencyID: 5},
 	} {
 		if _, err := client.Catalog.Resolve(ctx, selection); !isInvalid(err) {
-			t.Fatal("incomplete selector accepted")
+			t.Fatal("route lookup accepted an invalid selector")
+		}
+		if _, err := client.Catalog.Capabilities(ctx, selection); !isInvalid(err) {
+			t.Fatal("capabilities lookup accepted an invalid selector")
 		}
 	}
 	for _, query := range []exchanger.VerificationQuery{
 		{},
 		{IncomePaymentSystem: 1},
 		{OutcomePaymentSystem: 2},
+		{Order: "15", RouteID: 7},
+		{Order: "15", IncomePaymentSystem: 1},
+		{Order: "15", IncomePaymentSystem: 1, OutcomePaymentSystem: 2},
+		{RouteID: 7, OutcomePaymentSystem: 2},
+		{RouteID: 7, IncomePaymentSystem: 1, OutcomePaymentSystem: 2},
 		{Order: " "},
 		{Order: "0"},
 		{Order: strings.Repeat("x", 129)},
@@ -120,7 +153,7 @@ func TestInvalidSelectors(t *testing.T) {
 	if _, err := client.Orders.Find(ctx, strings.Repeat("%", 2<<20)); !isInvalid(err) {
 		t.Fatal("oversized path accepted")
 	}
-	if _, err := client.History.Get(ctx, "order", exchanger.Options{}, exchanger.Options{}); !isInvalid(err) {
+	if _, err := client.Orders.Find(ctx, "order", exchanger.Options{}, exchanger.Options{}); !isInvalid(err) {
 		t.Fatal("conflicting request controls accepted")
 	}
 }

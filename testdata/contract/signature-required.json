@@ -9,7 +9,6 @@
   },
   "error": {
     "code": "signature_required",
-    "type": "signature_required",
     "details": {
       "headers": [
         "X-Api-Timestamp",

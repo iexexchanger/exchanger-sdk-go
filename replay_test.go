@@ -44,7 +44,7 @@ func TestQuoteSnapshotAndStableOrderReplay(t *testing.T) {
 		}
 		switch request.URL.Path {
 		case "/api/v3/private/exchange/quotes":
-			writeResult(t, writer, http.StatusOK, fmt.Sprintf(`{"quote":{"route":{"id":7},"amounts":{"give":%q,"receive":"4.3200"},"rate":{"value":"10"}},"snapshot":%s}`, amount, snapshot))
+			writeResult(t, writer, http.StatusOK, fmt.Sprintf(`{"quote":{"selector_fees":{"mode":"single","options":[]},"route":{"id":7},"amounts":{"give":%q,"receive":"4.3200"},"rate":{"value":"10","modes":{}}},"snapshot":%s}`, amount, snapshot))
 		case "/api/v3/private/exchange/orders":
 			raw, err := io.ReadAll(request.Body)
 			if err != nil {
@@ -304,33 +304,38 @@ func TestQuoteBaseRateAvailability(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		baseRate  string
-		available bool
+		available *bool
 	}{
-		{"normal", `{"display":"1:2","value":"2.000","source":"direction","modes":[]}`, true},
-		{"independent city", `{"available":false,"display":null,"value":null,"source":"direction","modes":[]}`, false},
+		{"normal", `{"display":"1:2","value":"2.000","source":"direction","modes":{}}`, nil},
+		{"explicit", `{"available":true,"value":"2.000","modes":{}}`, new(true)},
+		{"independent city", `{"available":false,"display":null,"value":null,"source":"direction","modes":{}}`, new(false)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client := fixtureClient(t, func(w http.ResponseWriter, _ *http.Request) {
-				writeResult(t, w, 200, `{"quote":{"route":{"id":7},"amounts":{"give":"10","receive":"20"},`+
-					`"rate":{"value":"2"},"base_rate":`+tc.baseRate+`},"snapshot":{"route_id":7,"version":"v1",`+
+				writeResult(t, w, 200, `{"quote":{"selector_fees":{"mode":"single","options":[]},"route":{"id":7},"amounts":{"give":"10","receive":"20"},`+
+					`"rate":{"value":"2","modes":{}},"base_rate":`+tc.baseRate+`},"snapshot":{"route_id":7,"version":"v1",`+
 					`"hash":"hash","expiry_signature":"proof","generated_at":"start","expires_at":"end"}}`)
 			})
 			reply, err := client.Exchange.Quote(t.Context(), exchanger.QuoteInput{RouteID: 7, Amount: "10"})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if reply.Data.Quote.BaseRate.Available != tc.available {
-				t.Fatalf("base rate availability = %t, want %t", reply.Data.Quote.BaseRate.Available, tc.available)
+			if reply.Data.Quote.BaseRate.Modes == nil || reply.Data.Quote.Rate.Modes == nil {
+				t.Fatal("empty mode objects must decode as allocated maps")
+			}
+			available := reply.Data.Quote.BaseRate.Available
+			if (available == nil) != (tc.available == nil) || (available != nil && *available != *tc.available) {
+				t.Fatal("base rate availability must retain the original flag or its absence")
 			}
 		})
 	}
 }
 
 // TestSavedOrderRateModes exercises orders saved by Go and other SDKs.
-// The server accepts integer and string rate selectors. Validation must
-// preserve the representation that was signed on the original attempt.
+// The client sends valid mode names and explicit nulls byte for byte.
+// Numeric codes are invalid in both new requests and stored JSON.
 func TestSavedOrderRateModes(t *testing.T) {
-	for _, rate := range []string{`0`, `1`, `"0"`, `"1"`, `"fixed"`, `"floating"`, `null`} {
+	for _, rate := range []string{`"fixed"`, `"floating"`, `"fi\u0078ed"`, `null`} {
 		t.Run(rate, func(t *testing.T) {
 			body := json.RawMessage(`{ "route_id":7, "amount":"10.000", "type_rate":` + rate + ` }`)
 			client := fixtureClient(t, func(w http.ResponseWriter, r *http.Request) {
@@ -348,15 +353,20 @@ func TestSavedOrderRateModes(t *testing.T) {
 	client := fixtureClient(t, func(http.ResponseWriter, *http.Request) {
 		t.Error("invalid rate mode reached the server")
 	})
-	for _, rate := range []string{`2`, `true`, `""`, `"other"`} {
+	for _, rate := range []string{`0`, `1`, `"0"`, `"1"`, `2`, `true`, `""`, `"other"`} {
 		body := json.RawMessage(`{"route_id":7,"amount":"10","type_rate":` + rate + `}`)
 		if _, err := client.Exchange.SubmitJSON(t.Context(), body, "saved-order-rate"); !isInvalid(err) {
 			t.Errorf("accepted invalid saved rate mode %s", rate)
 		}
 	}
-	order := sampleOrderInput()
-	order.TypeRate = "other"
-	if _, err := order.JSON(); !isInvalid(err) {
-		t.Error("accepted invalid typed rate mode")
+	for _, mode := range []string{"0", "1", "other", "Fixed", " floating"} {
+		order := sampleOrderInput()
+		order.TypeRate = mode
+		if _, err := order.JSON(); !isInvalid(err) {
+			t.Errorf("accepted invalid typed rate mode %q", mode)
+		}
+		if _, err := client.Exchange.Quote(t.Context(), order.QuoteInput); !isInvalid(err) {
+			t.Errorf("accepted invalid quote rate mode %q", mode)
+		}
 	}
 }

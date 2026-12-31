@@ -40,11 +40,21 @@ Files for a route field are uploaded against that route, group and field ID. The
 
 ### Choose a route and submit the form
 
+Use the same `exchanger.Selector` for `Catalog.Resolve` and `Catalog.Capabilities`. Set `RouteID` alone or provide both currencies, such as `exchanger.Selector{FromCurrencyID: 5, To: "BTC"}`. When you select a pair, keep the resolved `Data.Route.ID` with the operation contract and snapshot.
+
 Use `route_id` for a route selected from the catalog. To quote a pair instead, supply one sending currency (`from_currency_id` or `from`) and one receiving currency (`to_currency_id` or `to`). Keep currency codes as strings.
 
-Use `amount` for the amount to send and `outcome_amount` for an explicit amount to receive. Pass the customer accounts in `income_account` and `outcome_account`. Send fee choices as a list in `selected_fees`. Each choice has an `id` and may specify a `scope`. Put form answers under the group that declared them. For example, a form key called `email` in the user group belongs in `user_fields.email`.
+Use `amount` for the amount to send and `outcome_amount` for an explicit amount to receive. Pass the customer accounts in `income_account` and `outcome_account`.
 
-### Recover a verification upload
+Choose fees from the current route catalog. Send at most 128 entries in `selected_fees`, each with an `id` and an optional `scope` of `common` or `individual`. A single-choice route uses the first selection. Check `adjustments.selected_fees` on the quote before showing the total to the customer.
+
+Put form answers under the group that declared them. For example, a form key called `email` in the user group belongs in `user_fields.email`.
+
+### Reserve and recover a verification upload
+
+For an order upload, set `resource_type` to `order` and put the order reference in `resource_id`. If you request a byte limit, use at least 1,024 bytes. The server can return a smaller limit.
+
+For a standalone card check, provide `order` or `currency_id` with the card details. When submitting a card through an order, the URL already identifies the order.
 
 Save the reservation UUID before uploading. If the transfer times out, call `client.Files.Status(ctx, uuid)` before sending another copy. A pending reservation with no extensions and a zero byte limit cannot accept a file.
 
