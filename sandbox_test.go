@@ -362,10 +362,10 @@ func (s sandboxScenario) checkIdentity(t *testing.T) {
 		Fields: exchanger.Fields{"full_name": json.RawMessage(`"Synthetic SDK applicant"`)},
 	})
 	requireSandboxCall(t, "submit identity verification", err)
-	if submitted.Data.Verification.UUID == nil || *submitted.Data.Verification.UUID == "" {
+	if submitted.Data.Verification.UUID == "" || submitted.Data.Verification.Source != "manual_kyc" {
 		t.Fatal("identity submission did not return a public verification identifier")
 	}
-	identifier := *submitted.Data.Verification.UUID
+	identifier := submitted.Data.Verification.UUID
 	s.runOperator(t, "approve-identity", s.credentials.Partner, identifier)
 	result, err := s.client.Verification.Identity(ctx, identifier)
 	requireSandboxCall(t, "read approved identity verification", err)
@@ -475,7 +475,7 @@ func (s sandboxScenario) commitSandboxCardPhoto(t *testing.T, order string) stri
 	metadata := reservation.File
 	checksum := fmt.Sprintf("%x", sha256.Sum256(file.Data))
 	if metadata.Size == nil || *metadata.Size != int64(len(file.Data)) ||
-		metadata.Name == nil || *metadata.Name != file.Filename ||
+		metadata.OriginalName == nil || *metadata.OriginalName != file.Filename ||
 		metadata.MIME == nil || *metadata.MIME != file.ContentType ||
 		metadata.Checksum == nil || *metadata.Checksum != checksum {
 		t.Fatal("committed photo metadata did not match the original upload")

@@ -12,7 +12,7 @@ The module uses the standard library and requires Go 1.26 or later.
 go get github.com/iexexchanger/exchanger-sdk-go
 ```
 
-**Upgrading from 0.1.x?** Version 0.2 changes configuration fields, resource access and response fields. Review the [migration table](CHANGELOG.md#breaking-changes) before upgrading.
+The installation command targets the published release. The [changelog](CHANGELOG.md) lists changes on `main` that are pending release.
 
 ## Check your connection
 
@@ -81,7 +81,29 @@ func checkOrder(ctx context.Context, client *exchanger.Client, routeID int64) (b
 
 If the form is incomplete, inspect `MissingFields` and `ValidationIssues` on the preflight result. Use `client.Catalog.Capabilities` to discover field rules and upload requirements. Repeat preflight after changing the input.
 
-After customer approval, persist the bytes returned by `order.JSON()` with a unique operation key. Use `client.Exchange.SubmitJSON(ctx, body, key)` to send the stored request. The [submission example](examples/08_create_order/main.go) shows how to read the body from disk.
+## Submit and track an order
+
+After the customer approves the terms, store the bytes returned by `order.JSON()` together with a unique operation key. Handle the serialization error before saving the pair. A worker can send the stored request and persist the returned public ID before scheduling a status check.
+
+```go
+func submitApprovedOrder(ctx context.Context, client *exchanger.Client, body []byte, key string) (string, error) {
+    reply, err := client.Exchange.SubmitJSON(ctx, body, key)
+    if err != nil {
+        return "", err
+    }
+    return reply.Data.Order.PublicID, nil
+}
+
+func readOrderState(ctx context.Context, client *exchanger.Client, publicID string) (string, error) {
+    reply, err := client.Orders.Summary(ctx, publicID)
+    if err != nil {
+        return "", err
+    }
+    return reply.Data.Status.Key, nil
+}
+```
+
+If submission times out, [retry with the same bytes and key](docs/workflows.md#recover-a-write-after-a-timeout). Once you have the public ID, use it for subsequent reads. See the runnable examples for [submission](examples/08_create_order/main.go) and [tracking](examples/05_order_status/main.go).
 
 ## Read order history
 

@@ -63,17 +63,22 @@ func TestAmountScaleSurvivesSerialization(t *testing.T) {
 	}
 }
 
-// TestExchangeRouteSelection requires a direction identifier or both sides of
+// TestExchangeRouteSelection requires a route identifier or both sides of
 // an exchange. Codes and numeric IDs can be mixed across the pair.
 func TestExchangeRouteSelection(t *testing.T) {
 	for _, pricing := range []exchanger.QuoteInput{
 		{},
 		{RouteID: -1},
-		{RouteID: 7, DirectionID: 8},
+		{RouteID: 7, FromCurrencyID: -1},
+		{RouteID: 7, From: "USD", To: "BTC"},
+		{RouteID: 7, ToCurrencyID: 5},
+		{From: "USD", FromCurrencyID: 1, To: "BTC"},
+		{From: "USD", ToCurrencyID: 5, To: "BTC"},
+		{From: " ", FromCurrencyID: 1, To: "BTC"},
 		{RouteID: 7, SelectedFees: []exchanger.FeeChoice{{ID: 9, Scope: "route"}}},
 		{FromCurrencyID: 7},
 		{To: "BTC"},
-		{FromCode: " ", OutcomePaymentSystem: 7},
+		{From: " ", ToCurrencyID: 7},
 	} {
 		pricing.Amount = "1.25"
 		input := exchanger.OrderInput{QuoteInput: pricing}
@@ -85,14 +90,13 @@ func TestExchangeRouteSelection(t *testing.T) {
 
 	for _, pricing := range []exchanger.QuoteInput{
 		{RouteID: 7},
-		{RouteID: 7, DirectionID: 7, SelectedFees: []exchanger.FeeChoice{
+		{RouteID: 7, SelectedFees: []exchanger.FeeChoice{
 			{ID: 1}, {ID: 2, Scope: "common"}, {ID: 3, Scope: "individual"},
 		}},
-		{DirectionID: 7},
-		{FromCode: "USD", ToCode: "BTC"},
+		{From: "USD", To: "BTC"},
 		{From: "BTC", ToCurrencyID: 7},
 		{FromCurrencyID: 7, To: "BTC"},
-		{IncomePaymentSystem: 7, OutcomePaymentSystem: 9},
+		{FromCurrencyID: 7, ToCurrencyID: 9},
 	} {
 		pricing.Amount = "1.25"
 		input := exchanger.OrderInput{QuoteInput: pricing}

@@ -38,11 +38,43 @@ A form option can have the value `"007"` and the label `"Central office"`. Submi
 
 Files for a route field are uploaded against that route, group and field ID. The returned token belongs in the matching field. Identity documents follow an upload intent with its own purpose and expiry. A payment receipt belongs to an existing order.
 
+### Choose a route and submit the form
+
+Use `route_id` for a route selected from the catalog. To quote a pair instead, supply one sending currency (`from_currency_id` or `from`) and one receiving currency (`to_currency_id` or `to`). Keep currency codes as strings.
+
+Use `amount` for the amount to send and `outcome_amount` for an explicit amount to receive. Pass the customer accounts in `income_account` and `outcome_account`. Send fee choices as a list in `selected_fees`. Each choice has an `id` and may specify a `scope`. Put form answers under the group that declared them. For example, a form key called `email` in the user group belongs in `user_fields.email`.
+
 ### Recover a verification upload
 
 Save the reservation UUID before uploading. If the transfer times out, call `client.Files.Status(ctx, uuid)` before sending another copy. A pending reservation with no extensions and a zero byte limit cannot accept a file.
 
 The client checks the reservation identifier and compares the reported byte count, when present, with the original upload. Compare `reply.Data.UploadIntent.File.Checksum` with the SHA-256 digest of the original bytes when the server provides one. Only submit a `committed` document to verification. A recovered commit can return `consumed` if another worker already attached the document.
+
+### Track an identity submission
+
+For a manual form with one document, use the exact field key from the form and the UUID of a committed identity upload. Include the other required answers. Each upload belongs to one field and can be consumed only once.
+
+```go
+func submitIdentityDocument(
+    ctx context.Context,
+    client *exchanger.Client,
+    answers exchanger.Fields,
+    field string,
+    uploadUUID string,
+) (string, error) {
+    form := exchanger.IdentityInput{
+        Fields:             answers,
+        FileIntentsByField: map[string][]string{field: {uploadUUID}},
+    }
+    reply, err := client.Verification.SubmitIdentity(ctx, form)
+    if err != nil {
+        return "", err
+    }
+    return reply.Data.Verification.UUID, nil
+}
+```
+
+Save the returned reference as an opaque string. Pass the exact value to `client.Verification.Identity(ctx, reference)` to check the review. This reference identifies the submission. Each document has its own upload UUID.
 
 ### Check incoming payment
 
@@ -56,6 +88,8 @@ If `reply.Data.Payment.ProviderConfirmed` is false, withhold fulfillment. A conf
 2. Call `client.Exchange.SubmitJSON(ctx, body, key)`. Use a separate key for each independent order, withdrawal or receipt.
 3. If the connection fails, first check for a known result. Within the server's retention window, use the saved bytes and key to repeat the same operation. The SDK signs a fresh request for each attempt.
 4. Record the returned identifier against the operation key before acknowledging the job. Check `reply.Meta.IdempotencyReplayed` for an HTTP replay. A second worker can receive the same identifier, so enforce uniqueness in storage even when the flag is false.
+
+A saved order is checked before transmission. If it contains an unsupported field, reconcile the original operation with the server before making another attempt. Editing the saved JSON can change the meaning of an approved order and invalidate its operation key.
 
 ### Handle concurrent submissions
 

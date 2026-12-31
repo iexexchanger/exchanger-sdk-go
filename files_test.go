@@ -34,7 +34,7 @@ func TestUploadIntentMetadata(t *testing.T) {
 	}
 	for name, result := range map[string]*exchanger.Result[exchanger.IntentResult]{"commit": committed, "status": status} {
 		file := result.Data.UploadIntent.File
-		if file.Name == nil || *file.Name != upload.Filename || file.Size == nil || *file.Size != int64(len(upload.Data)) ||
+		if file.OriginalName == nil || *file.OriginalName != upload.Filename || file.Size == nil || *file.Size != int64(len(upload.Data)) ||
 			file.MIME == nil || *file.MIME != upload.ContentType || file.Checksum == nil || *file.Checksum != digest {
 			t.Errorf("%s did not retain the uploaded file metadata", name)
 		}
@@ -62,9 +62,9 @@ func TestUnavailablePendingUpload(t *testing.T) {
 	}
 }
 
-// TestUploadIntentLookup verifies the server's two lookup forms, including
-// decimal references with leading zeros. An unfamiliar status and nullable
-// file fields remain readable when the response identifies the right intent.
+// TestUploadIntentLookup accepts the original UUID regardless of case.
+// An unfamiliar status and nullable file fields remain readable when the
+// response identifies the right intent.
 func TestUploadIntentLookup(t *testing.T) {
 	const identifier = "e8388e65-7ad7-49e4-a867-af4fabfeab9e"
 	client := fixtureClient(t, func(w http.ResponseWriter, r *http.Request) {
@@ -74,7 +74,7 @@ func TestUploadIntentLookup(t *testing.T) {
 			"file":{"original_name":null,"mime":null,"size":null,"checksum":null}
 		}}`, identifier))
 	})
-	for _, reference := range []string{strings.ToUpper(identifier), "00016"} {
+	for _, reference := range []string{strings.ToUpper(identifier), identifier} {
 		reply, err := client.Files.Status(t.Context(), reference)
 		if err != nil {
 			t.Fatal(err)
@@ -84,26 +84,26 @@ func TestUploadIntentLookup(t *testing.T) {
 			t.Fatal("status lookup changed the reservation or its unavailable metadata")
 		}
 	}
-	reply, err := client.Files.Status(t.Context(), "17")
+	reply, err := client.Files.Status(t.Context(), "e8388e65-7ad7-49e4-a867-af4fabfeab9f")
 	var protocol *exchanger.ProtocolError
 	if reply != nil || !errors.As(err, &protocol) || protocol.Meta.RequestID != "contract" {
-		t.Fatal("status lookup accepted a different numeric reservation or lost its trace")
+		t.Fatal("status lookup accepted a different reservation or lost its trace")
 	}
 }
 
-// TestNumericIntentUUID requires a reusable UUID even when the lookup matched
-// by database ID. A worker passes that UUID to the verification submission.
-func TestNumericIntentUUID(t *testing.T) {
-	client := fixtureClient(t, func(w http.ResponseWriter, r *http.Request) {
-		writeResult(t, w, http.StatusOK, `{"upload_intent":{
-			"id":16,"uuid":"invalid","purpose":"card_verification","status":"pending",
-			"allowed_extensions":["jpg"],"max_bytes":1048576
-		}}`)
+// TestUploadReferencesRequireUUID checks both operations before dispatch.
+// A decimal database ID or a mistyped slot must never receive an upload.
+func TestUploadReferencesRequireUUID(t *testing.T) {
+	client := fixtureClient(t, func(http.ResponseWriter, *http.Request) {
+		t.Error("invalid upload reference reached the HTTP transport")
 	})
-	reply, err := client.Files.Status(t.Context(), "16")
-	var protocol *exchanger.ProtocolError
-	if reply != nil || !errors.As(err, &protocol) || protocol.Meta.RequestID != "contract" {
-		t.Fatal("numeric lookup accepted an invalid UUID or lost its trace")
+	photo := exchanger.Upload{Filename: "card.jpg", Data: []byte("synthetic")}
+	for _, reference := range []string{"16", "00016", "opaque", "e8388e65-7ad7-49e4-a867-af4fabfeab9z"} {
+		_, status := client.Files.Status(t.Context(), reference)
+		_, commit := client.Files.Commit(t.Context(), reference, photo)
+		if !isInvalid(status) || !isInvalid(commit) {
+			t.Fatal("a file operation accepted a reference other than a UUID")
+		}
 	}
 }
 
@@ -117,7 +117,7 @@ func TestConsumedUploadCommit(t *testing.T) {
 		writeResult(t, w, http.StatusOK, consumed)
 	})
 	file := exchanger.Upload{Filename: "fixture.txt", ContentType: "text/plain", Data: []byte("synthetic upload")}
-	reply, err := client.Files.Commit(t.Context(), "0001", file)
+	reply, err := client.Files.Commit(t.Context(), "70df4c90-2e0c-4f51-bf22-675fb00c6210", file)
 	if err != nil || reply == nil || reply.Data.UploadIntent.Status != "consumed" {
 		t.Fatal("the recovered commit did not retain the consumed state")
 	}
@@ -132,7 +132,7 @@ func TestNullableCommitMetadata(t *testing.T) {
 		writeResult(t, w, http.StatusOK, fmt.Sprintf(`{"upload_intent":{
 			"id":16,"uuid":%q,"purpose":"card_verification","status":"committed",
 			"allowed_extensions":["jpg"],"max_bytes":1048576,
-			"file":{"original_name":null,"mime":null,"size":null,"checksum":null}
+			"file":{"name":"ignored.jpg","mime":null,"size":null,"checksum":null}
 		}}`, identifier))
 	})
 	file := exchanger.Upload{Filename: "synthetic-card.jpg", ContentType: "image/jpeg", Data: []byte("abc")}

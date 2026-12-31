@@ -318,7 +318,7 @@ func (f failedTrip) RoundTrip(r *http.Request) (*http.Response, error) {
 // default formatting, structured logging, JSON serialization and unwrapping.
 func TestFailurePrivacy(t *testing.T) {
 	const private = "synthetic-private-never-log"
-	const failure = `{"state":1,"code":422,"message":"synthetic-private-never-log","error":{"code":"future-code\nsynthetic-private-never-log","details":{"key":"synthetic-private-never-log"}},"meta":{"request_id":"id","correlation_id":"trace","timestamp":"2026-11-21T18:40:40Z"}}`
+	const failure = `{"state":1,"code":422,"message":"synthetic-private-never-log","error":{"code":"future-code\nsynthetic-private-never-log","type":{"ignored":true},"details":{"key":"synthetic-private-never-log"}},"meta":{"request_id":"id","correlation_id":"trace","timestamp":"2026-11-21T18:40:40Z"}}`
 	client := wireSession(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Retry-After", "2")
 		w.WriteHeader(422)

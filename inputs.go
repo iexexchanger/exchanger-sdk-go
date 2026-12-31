@@ -3,6 +3,9 @@ package exchanger
 import (
 	"encoding/json"
 	"net/url"
+	"strings"
+
+	"github.com/iexexchanger/exchanger-sdk-go/internal/jsoncheck"
 )
 
 // ConfirmInput reports whether the customer paid. Only a provider can
@@ -67,7 +70,9 @@ func (input UploadInput) validate() error {
 }
 
 // IdentityInput supplies values and committed upload identifiers grouped by
-// the field keys advertised by Verification.IdentityForm.
+// the field keys advertised by Verification.IdentityForm. Each document must
+// reference a distinct committed upload UUID. The API accepts up to 80
+// answers and 30 document groups of at most ten files each.
 type IdentityInput struct {
 	confidential
 	Fields             Fields              `json:"fields,omitempty"`
@@ -80,11 +85,22 @@ func (input IdentityInput) validate() error {
 	if len(input.Fields) == 0 && len(input.FileIntentsByField) == 0 {
 		return validationError("identity fields or file intents are required")
 	}
+	if len(input.Fields) > 80 || len(input.FileIntentsByField) > 30 {
+		return validationError("identity submissions accept up to 80 answers and 30 document groups")
+	}
+	seen := make(map[string]bool)
+	for _, files := range input.FileIntentsByField {
+		if files == nil || len(files) > 10 || !uploadReferences(files, seen) {
+			return validationError("each identity field requires a list of up to ten distinct upload UUIDs")
+		}
+	}
 	return nil
 }
 
 // CardInput references committed upload intents for a card check. Supply
-// Order when creating a separate check for an existing order.
+// Order when creating a separate check for an existing order. Supply up to
+// five additional photos. Each reference must identify a separate file.
+// The current card policy may impose a smaller limit.
 type CardInput struct {
 	confidential
 	Order                 *string  `json:"order,omitempty"`
@@ -98,10 +114,31 @@ type CardInput struct {
 // validate prevents a card verification without the required number and
 // photo reference. The server controls allowed secondary photos.
 func (input CardInput) validate() error {
-	if !present(input.CardNumber, input.FileIntent) {
-		return validationError("card number and file intent are required")
+	if !present(input.CardNumber) || !jsoncheck.UUID(input.FileIntent) {
+		return validationError("a card number and a primary upload intent UUID are required")
+	}
+	seen := map[string]bool{strings.ToLower(input.FileIntent): true}
+	if len(input.AdditionalFileIntents) > 5 || !uploadReferences(input.AdditionalFileIntents, seen) {
+		return validationError("supply at most five distinct additional photo UUIDs")
 	}
 	return nil
+}
+
+// uploadReferences records every UUID in a submission-local set. Compare
+// case-insensitively to prevent reuse across fields or photos, preserving
+// the original spelling in the signed document.
+func uploadReferences(files []string, seen map[string]bool) bool {
+	for _, file := range files {
+		if !jsoncheck.UUID(file) {
+			return false
+		}
+		key := strings.ToLower(file)
+		if seen[key] {
+			return false
+		}
+		seen[key] = true
+	}
+	return true
 }
 
 // VerificationInput submits one or both checks required for an order.

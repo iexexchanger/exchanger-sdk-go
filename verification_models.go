@@ -156,15 +156,15 @@ type IdentityReview struct {
 
 // IdentityVerification tracks the status and review of an identity submission.
 //
-// Use its returned UUID for follow-up calls and keep personal information private.
+// Pass UUID unchanged to follow-up calls. It contains an opaque public
+// submission identifier and does not follow the format of upload UUIDs.
+// Source identifies the manual_kyc submission workflow.
 type IdentityVerification struct {
 	confidential
 	ID        int64              `json:"id"`
-	UUID      *string            `json:"uuid"`
+	UUID      string             `json:"uuid"`
 	Source    string             `json:"source"`
 	Purpose   string             `json:"purpose"`
-	FullName  *string            `json:"full_name"`
-	Files     []string           `json:"files"`
 	Status    VerificationStatus `json:"status"`
 	Review    IdentityReview     `json:"review"`
 	CreatedAt *string            `json:"created_at"`

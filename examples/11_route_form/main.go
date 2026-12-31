@@ -18,21 +18,45 @@ type prompt struct {
 	Options  []exchanger.FieldOption `json:"options"`
 }
 
+// readChoices stops before contacting the catalog if a group or answer has
+// the wrong type. Decode into pointers so JSON null cannot silently select
+// an empty option, which may trigger a conditional requirement.
+func readChoices() map[string]map[string]string {
+	raw := os.Getenv("IEX_SDK_FORM_CHOICES")
+	if raw == "" {
+		return nil
+	}
+	var choices map[string]map[string]*string
+	if err := json.Unmarshal([]byte(raw), &choices); err != nil || choices == nil {
+		demo.Stop("Provide a JSON object of grouped string answers in IEX_SDK_FORM_CHOICES.")
+	}
+
+	answers := make(map[string]map[string]string, len(choices))
+	for name, values := range choices {
+		switch name {
+		case "fields_in", "fields_out", "direction_fields", "user_fields":
+			if values == nil {
+				demo.Stop("Provide a JSON object for each group in IEX_SDK_FORM_CHOICES.")
+			}
+		default:
+			demo.Stop("Check the group names in IEX_SDK_FORM_CHOICES.")
+		}
+		answers[name] = make(map[string]string, len(values))
+		for key, value := range values {
+			if value == nil {
+				demo.Stop("Provide a string for each answer in IEX_SDK_FORM_CHOICES.")
+			}
+			answers[name][key] = *value
+		}
+	}
+	return answers
+}
+
 // main evaluates conditions locally. Each group gets only its own answers,
 // even if the same field name is also present in a different group.
 func main() {
 	routeID := demo.RouteID()
-	answers := make(map[string]map[string]string)
-	if raw := os.Getenv("IEX_SDK_FORM_CHOICES"); raw != "" {
-		if err := json.Unmarshal([]byte(raw), &answers); err != nil || answers == nil {
-			demo.Stop("Provide a JSON object of grouped string answers in IEX_SDK_FORM_CHOICES.")
-		}
-		for name, values := range answers {
-			if values == nil || (name != "fields_in" && name != "fields_out" && name != "direction_fields" && name != "user_fields") {
-				demo.Stop("Check the group names and answer objects in IEX_SDK_FORM_CHOICES.")
-			}
-		}
-	}
+	answers := readChoices()
 
 	demo.Signed(func(ctx context.Context, client *exchanger.Client) error {
 		report, err := client.Catalog.Capabilities(ctx, routeID)

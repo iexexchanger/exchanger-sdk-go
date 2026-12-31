@@ -1,7 +1,6 @@
 package exchanger
 
 import (
-	"cmp"
 	"context"
 	"iter"
 	"strconv"
@@ -167,7 +166,7 @@ func (service *Catalog) Resolve(
 		service.session,
 		operation.CatalogResolve,
 		arguments{Query: values},
-		checkExchangeRouteDetailFor(cmp.Or(query.RouteID, query.DirectionID)),
+		checkExchangeRouteDetailFor(query.RouteID),
 		options,
 	)
 }

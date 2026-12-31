@@ -59,8 +59,8 @@ type FieldResult struct {
 // filename, byte count and hexadecimal SHA-256 digest before submitting
 // the document for verification.
 type UploadedFile struct {
-	Size     *int64  `json:"size"`
-	Name     *string `json:"original_name"`
-	MIME     *string `json:"mime"`
-	Checksum *string `json:"checksum"`
+	Size         *int64  `json:"size"`
+	OriginalName *string `json:"original_name"`
+	MIME         *string `json:"mime"`
+	Checksum     *string `json:"checksum"`
 }

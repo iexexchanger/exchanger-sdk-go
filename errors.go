@@ -106,7 +106,6 @@ func decodingError(meta Metadata, message string) error {
 type APIError struct {
 	Meta    Metadata        `json:"-"`
 	Code    string          `json:"-"`
-	Type    string          `json:"-"`
 	Message string          `json:"-"`
 	Details json.RawMessage `json:"-"`
 	Raw     json.RawMessage `json:"-"`

@@ -85,7 +85,9 @@ func TestInvalidSelectors(t *testing.T) {
 	ctx := t.Context()
 	client := fixtureClient(t, func(http.ResponseWriter, *http.Request) { t.Error("an invalid selector reached HTTP") })
 	for _, selection := range []exchanger.Selector{
-		{}, {RouteID: -1}, {DirectionID: -2}, {RouteID: 7, DirectionID: 8}, {FromCurrencyID: 1}, {ToCurrencyID: 2}, {From: "USD", To: " "}, {To: "BTC"},
+		{}, {RouteID: -1}, {RouteID: 7, FromCurrencyID: -2}, {FromCurrencyID: 1}, {ToCurrencyID: 2}, {From: "USD", To: " "}, {To: "BTC"},
+		{RouteID: 7, From: "USD", ToCurrencyID: 5}, {RouteID: 7, To: " "},
+		{From: "USD", FromCurrencyID: 1, To: "BTC"}, {From: "USD", To: "BTC", ToCurrencyID: 5},
 	} {
 		if _, err := client.Catalog.Resolve(ctx, selection); !isInvalid(err) {
 			t.Fatal("incomplete selector accepted")

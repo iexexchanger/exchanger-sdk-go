@@ -1,7 +1,6 @@
 package exchanger
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 
@@ -41,7 +40,7 @@ func (service *Exchange) Quote(
 		service.session,
 		operation.ExchangeQuote,
 		arguments{JSON: body},
-		withResourceID(checkQuoteResult, cmp.Or(input.RouteID, input.DirectionID), "quote", "route"),
+		withResourceID(checkQuoteResult, input.RouteID, "quote", "route"),
 		options,
 	)
 }
@@ -69,7 +68,7 @@ func (service *Exchange) Simulate(
 		service.session,
 		operation.ExchangeSimulate,
 		arguments{JSON: body},
-		withResourceID(checkSimulationResult, cmp.Or(input.RouteID, input.DirectionID), "simulation", "preflight", "quote", "route"),
+		withResourceID(checkSimulationResult, input.RouteID, "simulation", "preflight", "quote", "route"),
 		options,
 	)
 }
@@ -96,7 +95,7 @@ func (service *Exchange) Preflight(
 		service.session,
 		operation.ExchangePreflight,
 		arguments{JSON: body},
-		withResourceID(checkPreflightResult, cmp.Or(input.RouteID, input.DirectionID), "preflight", "quote", "route"),
+		withResourceID(checkPreflightResult, input.RouteID, "preflight", "quote", "route"),
 		options,
 	)
 }
@@ -132,9 +131,10 @@ func (service *Exchange) Submit(
 // assigned before the first attempt.
 //
 // Pass the bytes produced by [OrderInput.JSON], including any original
-// whitespace. The SDK checks the document without re-encoding it and signs this
-// attempt separately. Inspect the returned order and replay metadata before
-// applying local effects.
+// whitespace. Only exact top-level [OrderInput] field names are accepted.
+// Nested form keys and snapshot extensions retain their original spelling.
+// The SDK signs each attempt separately without re-encoding the document.
+// Inspect the returned order and replay metadata before applying local effects.
 func (service *Exchange) SubmitJSON(
 	ctx context.Context,
 	body json.RawMessage,

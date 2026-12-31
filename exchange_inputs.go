@@ -21,20 +21,16 @@ type FeeChoice struct {
 }
 
 // QuoteInput identifies the exchange and the amount the customer gives.
-// Use a route identifier or both sides of a pair. Amount is a positive plain
-// decimal string. Exponent notation and locale-specific separators are invalid.
+// Use a route identifier alone or select each side of a currency pair by
+// one ID or one code. Amount is a positive plain decimal string. Exponent
+// notation and locale-specific separators are invalid.
 type QuoteInput struct {
 	confidential
 	RouteID                  int64           `json:"route_id,omitempty"`
-	DirectionID              int64           `json:"direction_id,omitempty"`
-	IncomePaymentSystem      int64           `json:"income_payment_system,omitempty"`
-	OutcomePaymentSystem     int64           `json:"outcome_payment_system,omitempty"`
 	FromCurrencyID           int64           `json:"from_currency_id,omitempty"`
 	ToCurrencyID             int64           `json:"to_currency_id,omitempty"`
 	From                     string          `json:"from,omitempty"`
 	To                       string          `json:"to,omitempty"`
-	FromCode                 string          `json:"from_code,omitempty"`
-	ToCode                   string          `json:"to_code,omitempty"`
 	Amount                   string          `json:"amount"`
 	CityID                   int64           `json:"city_id,omitempty"`
 	TypeRate                 string          `json:"type_rate,omitempty"`
@@ -45,12 +41,29 @@ type QuoteInput struct {
 }
 
 // Handover selects the cash delivery method offered by a city. Supply
-// OfficeID for pickup at an office or Address for courier delivery.
+// OfficeID for pickup at an office or a nonblank Address of at most 1,000
+// characters for courier delivery. The agreement method accepts neither.
 type Handover struct {
 	confidential
 	Method   string `json:"method"`
 	OfficeID int64  `json:"office_id,omitempty"`
 	Address  string `json:"address,omitempty"`
+}
+
+// valid checks the exact combination of fields for the selected cash method.
+// Count Unicode code points so a multibyte street name has the same limit as
+// an ASCII address. A pickup request must never include a courier address.
+func (choice Handover) valid() bool {
+	switch choice.Method {
+	case "office":
+		return choice.OfficeID > 0 && choice.Address == ""
+	case "courier":
+		return choice.OfficeID == 0 && present(choice.Address) && utf8.RuneCountInString(choice.Address) <= 1000
+	case "agreement":
+		return choice.OfficeID == 0 && choice.Address == ""
+	default:
+		return false
+	}
 }
 
 // OrderInput extends the quoted price with payment details and dynamic
@@ -119,19 +132,83 @@ func encodeInput(input requestInput, maxBytes int64) (json.RawMessage, error) {
 	return body, nil
 }
 
+// orderField accepts only the exact JSON names of OrderInput and its embedded
+// QuoteInput. The standard struct decoder alone would silently skip unknown
+// fields and match differently cased keys, while the server sees the raw bytes.
+func orderField(name string) bool {
+	switch name {
+	case "route_id", "from_currency_id", "to_currency_id", "from", "to",
+		"amount", "city_id", "type_rate", "selected_fees", "checkbox_agreements",
+		"card_verification_required", "promo_code",
+		"country", "handover", "outcome_amount", "income_account", "outcome_account",
+		"fields_in", "fields_out", "direction_fields", "user_fields", "extra_out",
+		"device_type", "snapshot":
+		return true
+	default:
+		return false
+	}
+}
+
 // verifyOrderReplay inspects the saved document without changing any bytes.
 // Another SDK may have written a numeric rate selector. Read it separately
 // so the same validation applies to its string and integer representations.
 func verifyOrderReplay(body json.RawMessage, maxBytes int64) error {
-	if err := validateJSON(body, maxBytes); err != nil {
+	supplied := make(map[string]bool)
+	if err := validateJSONFields(body, maxBytes, func(name string) bool {
+		supplied[name] = true
+		return orderField(name)
+	}); err != nil {
 		return err
 	}
 	var saved struct {
 		OrderInput
-		Rate json.RawMessage `json:"type_rate"`
+		Rate    json.RawMessage              `json:"type_rate"`
+		Outcome *string                      `json:"outcome_amount"`
+		Fees    []map[string]json.RawMessage `json:"selected_fees"`
+		Cash    map[string]json.RawMessage   `json:"handover"`
 	}
 	if err := json.Unmarshal(body, &saved); err != nil {
 		return validationError("invalid saved order")
+	}
+	// An explicitly null or zero selector is still present in the saved
+	// request. Only a missing key can be treated as a Go zero-value default.
+	if (supplied["route_id"] && saved.RouteID <= 0) ||
+		(supplied["from_currency_id"] && saved.FromCurrencyID <= 0) ||
+		(supplied["to_currency_id"] && saved.ToCurrencyID <= 0) ||
+		(supplied["from"] && !present(saved.From)) || (supplied["to"] && !present(saved.To)) {
+		return validationError("invalid saved route selector")
+	}
+	if supplied["selected_fees"] && saved.Fees == nil {
+		return validationError("selected fees must be an array")
+	}
+	for _, fields := range saved.Fees {
+		var fee FeeChoice
+		if json.Unmarshal(fields["id"], &fee.ID) != nil {
+			return validationError("invalid saved fee identifier")
+		}
+		if scope, ok := fields["scope"]; ok {
+			if len(fields) != 2 || json.Unmarshal(scope, &fee.Scope) != nil || fee.Scope == "" {
+				return validationError("invalid saved fee selection")
+			}
+		} else if len(fields) != 1 {
+			return validationError("unexpected saved fee field")
+		}
+		saved.SelectedFees = append(saved.SelectedFees, fee)
+	}
+	// Both fields may be null. A supplied string must carry an actual
+	// amount and an object must identify a specific handover method.
+	if saved.Outcome != nil {
+		if *saved.Outcome == "" {
+			return validationError("invalid saved outcome amount")
+		}
+		saved.OutcomeAmount = *saved.Outcome
+	}
+	if saved.Cash != nil {
+		choice, err := savedHandover(saved.Cash)
+		if err != nil {
+			return err
+		}
+		saved.Handover = choice
 	}
 	switch string(saved.Rate) {
 	case "", "null":
@@ -144,6 +221,33 @@ func verifyOrderReplay(body json.RawMessage, maxBytes int64) error {
 		}
 	}
 	return saved.OrderInput.validate()
+}
+
+// savedHandover accepts only the selected method's exact field names.
+// Counting keys rejects unrelated data even when its value is null or empty.
+// OrderInput validates the decoded office number or address before dispatch.
+func savedHandover(fields map[string]json.RawMessage) (*Handover, error) {
+	var choice Handover
+	if json.Unmarshal(fields["method"], &choice.Method) != nil {
+		return nil, validationError("missing saved handover method")
+	}
+	switch choice.Method {
+	case "office":
+		if len(fields) != 2 || json.Unmarshal(fields["office_id"], &choice.OfficeID) != nil {
+			return nil, validationError("office handover requires only an office ID")
+		}
+	case "courier":
+		if len(fields) != 2 || json.Unmarshal(fields["address"], &choice.Address) != nil {
+			return nil, validationError("courier handover requires only an address")
+		}
+	case "agreement":
+		if len(fields) != 1 {
+			return nil, validationError("agreement handover accepts only its method")
+		}
+	default:
+		return nil, validationError("invalid saved handover method")
+	}
+	return &choice, nil
 }
 
 // verifyPayoutReplay checks the saved document and returns the currency ID
@@ -195,13 +299,16 @@ func present(values ...string) bool {
 	return true
 }
 
-// completePair accepts a route or both sides of a currency pair. Mixing a
-// numeric identifier and a code is allowed when each side can be resolved.
-func completePair(route, direction, fromID, toID int64, from, to string) bool {
-	if min(route, direction, fromID, toID) < 0 || (route != 0 && direction != 0 && route != direction) {
+// completePair accepts an explicit route alone or one selector per currency.
+// The source and destination may use different kinds of selector.
+func completePair(route, fromID, toID int64, from, to string) bool {
+	if min(route, fromID, toID) < 0 || (from != "" && !present(from)) || (to != "" && !present(to)) {
 		return false
 	}
-	return route > 0 || direction > 0 || ((fromID > 0 || present(from)) && (toID > 0 || present(to)))
+	if route > 0 {
+		return fromID == 0 && toID == 0 && from == "" && to == ""
+	}
+	return (fromID > 0) != (from != "") && (toID > 0) != (to != "")
 }
 
 // validate ensures that a quote specifies both a route and an exact amount.
@@ -210,16 +317,10 @@ func (input QuoteInput) validate() error {
 	if !positiveDecimal(input.Amount) {
 		return validationError("amount must be a positive decimal string")
 	}
-	if min(input.RouteID, input.DirectionID, input.CityID) < 0 ||
-		min(input.IncomePaymentSystem, input.OutcomePaymentSystem, input.FromCurrencyID, input.ToCurrencyID) < 0 {
-		return validationError("exchange identifiers cannot be negative")
+	if input.CityID < 0 {
+		return validationError("the city identifier cannot be negative")
 	}
-	if input.RouteID != 0 && input.DirectionID != 0 && input.RouteID != input.DirectionID {
-		return validationError("route_id and direction_id must match")
-	}
-	source := input.IncomePaymentSystem > 0 || input.FromCurrencyID > 0 || present(input.From) || present(input.FromCode)
-	destination := input.OutcomePaymentSystem > 0 || input.ToCurrencyID > 0 || present(input.To) || present(input.ToCode)
-	if input.RouteID == 0 && input.DirectionID == 0 && !(source && destination) {
+	if !completePair(input.RouteID, input.FromCurrencyID, input.ToCurrencyID, input.From, input.To) {
 		return validationError("select a route or both exchange currencies")
 	}
 	switch input.TypeRate {
@@ -247,11 +348,13 @@ func (input OrderInput) validate() error {
 	if input.OutcomeAmount != "" && !positiveDecimal(input.OutcomeAmount) {
 		return validationError("invalid outcome amount")
 	}
+	if input.Handover != nil && !input.Handover.valid() {
+		return validationError("invalid cash handover selection")
+	}
 	if input.Snapshot != nil {
 		var original RouteSnapshot
 		if json.Unmarshal(input.Snapshot.raw, &original) != nil ||
-			(input.RouteID != 0 && original.RouteID != input.RouteID) ||
-			(input.DirectionID != 0 && original.RouteID != input.DirectionID) {
+			(input.RouteID != 0 && original.RouteID != input.RouteID) {
 			return validationError("the snapshot does not match this exchange")
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"strconv"
 
+	"github.com/iexexchanger/exchanger-sdk-go/internal/jsoncheck"
 	"github.com/iexexchanger/exchanger-sdk-go/internal/operation"
 )
 
@@ -52,6 +53,9 @@ func (service *Files) Begin(
 // request an appropriate new slot for new evidence. Use the UUID string from
 // the original intent, without URL escaping it first.
 func (service *Files) Status(ctx context.Context, intent string, options ...Options) (*Result[IntentResult], error) {
+	if !jsoncheck.UUID(intent) {
+		return nil, validationError("an upload intent UUID is required")
+	}
 	return perform[IntentResult](
 		ctx,
 		service.session,
@@ -78,6 +82,9 @@ func (service *Files) Commit(
 	file Upload,
 	options ...Options,
 ) (*Result[IntentResult], error) {
+	if !jsoncheck.UUID(intent) {
+		return nil, validationError("an upload intent UUID is required")
+	}
 	return perform[IntentResult](
 		ctx,
 		service.session,

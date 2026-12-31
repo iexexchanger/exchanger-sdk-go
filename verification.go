@@ -146,14 +146,17 @@ func (service *Verification) SubmitIdentity(
 // Identity retrieves the status and review details of an identity verification
 // owned by the client.
 //
-// Keep the exact UUID from the submission response. Review comments or file
-// references can contain personal information. Use the action endpoint to
+// Keep the exact public identifier in the submission's UUID field. A numeric
+// database ID is invalid. Review comments are private. Use the action endpoint to
 // determine whether a rejection permits another submission.
 func (service *Verification) Identity(
 	ctx context.Context,
 	verification string,
 	options ...Options,
 ) (*Result[IdentityResult], error) {
+	if !identityReference(verification) {
+		return nil, validationError("a public identity verification reference is required")
+	}
 	return perform[IdentityResult](
 		ctx,
 		service.session,
@@ -161,7 +164,7 @@ func (service *Verification) Identity(
 		arguments{
 			Path: map[string]string{"verification": verification},
 		},
-		checkIdentityResult,
+		checkIdentityFor(verification),
 		options,
 	)
 }
@@ -169,14 +172,17 @@ func (service *Verification) Identity(
 // IdentityActions checks whether an identity verification should await review
 // or may be resubmitted.
 //
-// The result pairs the current status with the allowed actions. Use it to
-// decide whether to collect replacement documents. Reading the actions does not
-// restart the review or consume file references.
+// Supply the public reference from IdentityVerification.UUID. The result
+// pairs the current status with the allowed actions. Reading the actions
+// does not restart the review or consume file references.
 func (service *Verification) IdentityActions(
 	ctx context.Context,
 	verification string,
 	options ...Options,
 ) (*Result[VerificationActionReport], error) {
+	if !identityReference(verification) {
+		return nil, validationError("a public identity verification reference is required")
+	}
 	return perform[VerificationActionReport](
 		ctx,
 		service.session,
@@ -184,7 +190,7 @@ func (service *Verification) IdentityActions(
 		arguments{
 			Path: map[string]string{"verification": verification},
 		},
-		checkVerificationActions,
+		checkIdentityActionsFor(verification),
 		options,
 	)
 }

@@ -97,7 +97,7 @@ func (b *inputBudget) accepts(input requestInput) bool {
 				return false
 			}
 		}
-		return b.text(value.From, value.To, value.FromCode, value.ToCode, value.Amount, value.TypeRate, value.PromoCode)
+		return b.text(value.From, value.To, value.Amount, value.TypeRate, value.PromoCode)
 	case OrderInput:
 		if value.Snapshot != nil && !b.consume(len(value.Snapshot.raw)) {
 			return false

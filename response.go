@@ -90,14 +90,13 @@ func (s *session) decode(raw []byte, meta Metadata) (response, error) {
 		}
 		var failure struct {
 			Code    string          `json:"code"`
-			Type    string          `json:"type"`
 			Details json.RawMessage `json:"details"`
 		}
 		if json.Unmarshal(envelope["error"], &failure) != nil || failure.Code == "" {
 			return response{}, decodingError(meta, "invalid API error response")
 		}
 		return response{}, &APIError{
-			Meta: meta, Code: failure.Code, Type: failure.Type, Message: meta.Message, Details: failure.Details, Raw: raw,
+			Meta: meta, Code: failure.Code, Message: meta.Message, Details: failure.Details, Raw: raw,
 		}
 	default:
 		return response{}, decodingError(meta, "unknown or missing response state")

@@ -19,14 +19,14 @@ var (
 				return ok && jsoncheck.UUID(id)
 			},
 			"allowed_extensions": stringList, "max_bytes": uploadSize,
+			"file": all(
+				optional("size", nullable(uploadSize)),
+				optional("checksum", nullable(func(value any) bool {
+					checksum, ok := value.(string)
+					return ok && uploadChecksum.MatchString(checksum)
+				})),
+			),
 		}),
-		optional("file", all(
-			optional("size", nullable(uploadSize)),
-			optional("checksum", nullable(func(value any) bool {
-				checksum, ok := value.(string)
-				return ok && uploadChecksum.MatchString(checksum)
-			})),
-		)),
 		func(value any) bool {
 			intent := value.(map[string]any)
 			// A pending reservation can outlive its upload policy. In that case
@@ -58,15 +58,11 @@ func checkNewIntent(purpose string) guard {
 	})})
 }
 
-// checkIntentFor matches the original UUID or decimal database ID, preserving
-// leading-zero lookup support without changing the signed URL. Status reads
-// can report new lifecycle states without losing the document metadata.
+// checkIntentFor matches UUIDs without changing the spelling in the signed
+// URL. Status reads can report new lifecycle states without losing metadata.
 func checkIntentFor(reference string) guard {
 	return record(members{"upload_intent": all(uploadIntent, func(value any) bool {
 		intent := value.(map[string]any)
-		if strings.Trim(reference, "0123456789") == "" {
-			return intent["id"] == json.Number(strings.TrimLeft(reference, "0"))
-		}
 		return strings.EqualFold(intent["uuid"].(string), reference)
 	})})
 }
@@ -80,7 +76,7 @@ func checkCommitFor(reference string, size int) guard {
 		if intent["status"] != "committed" && intent["status"] != "consumed" {
 			return false
 		}
-		file, _ := intent["file"].(map[string]any)
+		file := intent["file"].(map[string]any)
 		return file["size"] == nil || file["size"] == json.Number(strconv.Itoa(size))
 	})
 }

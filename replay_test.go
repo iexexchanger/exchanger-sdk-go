@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -160,7 +161,14 @@ func TestPreflightValidationErrors(t *testing.T) {
 // TestSubmitJSONRetainsPersistedBytes checks durable replay of a JSON document
 // that was originally prepared by another process.
 func TestSubmitJSONRetainsPersistedBytes(t *testing.T) {
-	body := json.RawMessage(" {\n  \"amount\":\"10.000\", \"route_id\":7\n}\n")
+	body := json.RawMessage(` {
+		"amount":"10.000", "from":"USD", "to_currency_id":7,
+		"handover":null, "outcome_amount":null,
+		"selected_fees":[{"id":8},{"id":9,"scope":"individual"}],
+		"user_fields":{"email":"buyer@example.test","Amount":3,"custom":{"selector_fees":[]}},
+		"direction_fields":{"from_requisite":"dynamic","receive_amount":"custom"}
+	}
+	`)
 	executor := fixtureClient(t, func(writer http.ResponseWriter, request *http.Request) {
 		wire, err := io.ReadAll(request.Body)
 		if err != nil || !bytes.Equal(wire, body) {
@@ -177,6 +185,108 @@ func TestSubmitJSONRetainsPersistedBytes(t *testing.T) {
 	}
 	if _, err := service.SubmitJSON(t.Context(), json.RawMessage(`[]`), "sdk-order-0002"); err == nil {
 		t.Error("a request array must fail before transmission")
+	}
+}
+
+// TestSavedOrderFieldNames prevents a saved alias or misspelling from changing
+// the validated terms when the original bytes reach the API. Even alongside
+// the canonical amount, extra top-level keys must fail before transmission.
+func TestSavedOrderFieldNames(t *testing.T) {
+	client := fixtureClient(t, func(http.ResponseWriter, *http.Request) {
+		t.Error("unrecognized order field reached the HTTP transport")
+	})
+	for _, key := range []string{
+		"direction_id", "income_payment_system", "outcome_payment_system", "from_code", "to_code",
+		"income_amount", "receive_amount", "from_requisite", "to_requisite", "email",
+		"selected_fee_type", "selector_fees", "checkbox_fees", "income_code",
+		"Amount", "ROUTE_ID", "Type_Rate", "additional_extension",
+	} {
+		body := json.RawMessage(fmt.Sprintf(`{"route_id":7,"amount":"10",%q:null}`, key))
+		if _, err := client.Exchange.SubmitJSON(t.Context(), body, "saved-order-test"); !isInvalid(err) {
+			t.Errorf("accepted unexpected top-level order field %q", key)
+		}
+	}
+}
+
+// TestSavedOrderSelectors distinguishes absent fields from explicit nulls,
+// empty strings and zero IDs. A typed selector cannot preserve that difference
+// after decoding, yet every supplied key remains part of the signed JSON.
+func TestSavedOrderSelectors(t *testing.T) {
+	client := fixtureClient(t, func(http.ResponseWriter, *http.Request) {
+		t.Error("ambiguous saved selector reached the transport")
+	})
+	for index, fields := range []string{
+		`"route_id":7,"from":"USD","to":"BTC"`,
+		`"route_id":0,"from":"USD","to":"BTC"`,
+		`"route_id":null,"from":"USD","to":"BTC"`,
+		`"from":"USD","from_currency_id":1,"to":"BTC"`,
+		`"from":"USD","to":"BTC","to_currency_id":1`,
+		`"from":"USD","from_currency_id":null,"to":"BTC"`,
+		`"from":"USD","to":"BTC","to_currency_id":0`,
+		`"route_id":7,"from":""`, `"route_id":7,"to":null`,
+		`"route_id":7,"from_currency_id":0`, `"route_id":7,"to_currency_id":null`,
+		`"route_id":7,"selected_fees":null`,
+		`"route_id":7,"outcome_amount":""`,
+		`"route_id":7,"outcome_amount":"0"`,
+		`"route_id":7,"outcome_amount":1.2`,
+		`"route_id":7,"handover":{}`,
+		`"route_id":7,"selected_fees":[{"id":1,"scope":null}]`,
+		`"route_id":7,"selected_fees":[{"id":1,"scope":""}]`,
+		`"route_id":7,"selected_fees":[{"ID":1}]`,
+		`"route_id":7,"selected_fees":[{"id":1,"Scope":"common"}]`,
+		`"route_id":7,"selected_fees":[{"id":1,"scope":"common","price":"0"}]`,
+		`"route_id":7,"handover":{"method":"office","office_id":5,"address":""}`,
+		`"route_id":7,"handover":{"method":"office","office_id":0}`,
+		`"route_id":7,"handover":{"method":"office","Office_ID":1}`,
+		`"route_id":7,"handover":{"method":"agreement","office_id":null}`,
+		`"route_id":7,"handover":{"method":"courier","address":"   "}`,
+		`"route_id":7,"handover":{"method":"courier","address":"ok","price":0}`,
+		`"route_id":7,"handover":{"method":"ship"}`,
+		`"route_id":7,"handover":{"method":"courier","address":"` + strings.Repeat("界", 1001) + `"}`,
+	} {
+		body := json.RawMessage(`{"amount":"10",` + fields + `}`)
+		if _, err := client.Exchange.SubmitJSON(t.Context(), body, "saved-order-selector"); !isInvalid(err) {
+			t.Errorf("accepted invalid saved order case %d", index)
+		}
+	}
+}
+
+// TestHandoverChoices keeps cash pickup details and courier addresses separate.
+// The same combinations must work for typed orders and their exact saved bytes.
+func TestHandoverChoices(t *testing.T) {
+	for _, choice := range []exchanger.Handover{
+		{Method: "office", OfficeID: 9, Address: "unexpected"},
+		{Method: "courier", Address: " "},
+		{Method: "courier", Address: strings.Repeat("界", 1001)},
+		{Method: "agreement", OfficeID: 4},
+		{Method: "office"},
+	} {
+		input := sampleOrderInput()
+		input.Handover = &choice
+		if _, err := input.JSON(); !isInvalid(err) {
+			t.Error("invalid typed cash handover was accepted")
+		}
+	}
+	for _, choice := range []exchanger.Handover{
+		{Method: "office", OfficeID: 9}, {Method: "courier", Address: "sample"}, {Method: "agreement"},
+		{Method: "courier", Address: strings.Repeat("界", 1000)},
+	} {
+		input := sampleOrderInput()
+		input.Handover = &choice
+		saved, err := input.JSON()
+		if err != nil {
+			t.Fatal(err)
+		}
+		client := fixtureClient(t, func(w http.ResponseWriter, r *http.Request) {
+			wire, err := io.ReadAll(r.Body)
+			if err != nil || !bytes.Equal(wire, saved) {
+				t.Error("saved handover changed in transmission")
+			}
+			writeResult(t, w, 201, `{"order":{"id":123,"public_id":"sample",`+sampleOrderTerms+`}}`)
+		})
+		if _, err := client.Exchange.SubmitJSON(t.Context(), saved, "saved-handover"); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -205,7 +315,7 @@ func TestQuoteBaseRateAvailability(t *testing.T) {
 					`"rate":{"value":"2"},"base_rate":`+tc.baseRate+`},"snapshot":{"route_id":7,"version":"v1",`+
 					`"hash":"hash","expiry_signature":"proof","generated_at":"start","expires_at":"end"}}`)
 			})
-			reply, err := client.Exchange.Quote(t.Context(), exchanger.QuoteInput{DirectionID: 7, Amount: "10"})
+			reply, err := client.Exchange.Quote(t.Context(), exchanger.QuoteInput{RouteID: 7, Amount: "10"})
 			if err != nil {
 				t.Fatal(err)
 			}

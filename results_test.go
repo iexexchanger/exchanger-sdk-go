@@ -12,6 +12,24 @@ import (
 	exchanger "github.com/iexexchanger/exchanger-sdk-go"
 )
 
+// TestRouteFieldKey keeps the field used by checkout separate from server
+// metadata. A form built from typed fields must never suggest a spelling
+// that the order serializer will refuse.
+func TestRouteFieldKey(t *testing.T) {
+	const body = `{"key":"amount","required":true,"type":"decimal","source":"amount","aliases":["income_amount"]}`
+	var field exchanger.RouteCapabilityField
+	if err := json.Unmarshal([]byte(body), &field); err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(field)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if field.Key != "amount" || strings.Contains(string(encoded), "income_amount") {
+		t.Fatal("expected only the current request key in the typed field")
+	}
+}
+
 // writeResult supplies a synthetic API envelope with a known request ID.
 // Keep the result fragment untouched to exercise exact JSON replay.
 func writeResult(t *testing.T, w http.ResponseWriter, code int, result string) {
@@ -162,10 +180,33 @@ func TestIncompleteProjections(t *testing.T) {
 			change("Payouts.Methods", `"methods": []`, `"methods": [{"currency_id":7}]`),
 			change("Payouts.Methods", `"confirmation_required": false,`, ""),
 		},
-		"Verification.IdentityActions": {`{"actions":{"status":{"key":"pending"},"allowed_actions":{"wait_review":{},"resubmit_after_reject":{"allowed":false}}}}`},
-		"Verification.Requirements":    {`{"requirements":{"identity":{"current":{"key":"pending"}},"card":{"current":{"key":"pending"}}}}`},
-		"Verification.Submit":          {`{"requirements":{"order":{"id":7},"identity":{"current":{"key":"pending"}},"card":{"current":{"key":"pending"}}}}`},
+		"Verification.Identity": {
+			change("Verification.Identity", `"sdk-fixture"`, `"another-public-id"`),
+			change("Verification.Identity", `"verification_id": 1`, `"verification_id": 2`),
+			change("Verification.Identity", `"verification_uuid": "sdk-fixture"`, `"verification_uuid": "other"`),
+			change("Verification.Identity", `"source": "manual_kyc",`, ""),
+			change("Verification.Identity", `"manual_kyc"`, `"other"`),
+			change("Verification.Identity", `"sdk-fixture"`, `"0007"`),
+		},
+		"Verification.SubmitIdentity": {
+			change("Verification.SubmitIdentity", `"sdk-fixture"`, `null`),
+			change("Verification.SubmitIdentity", `"sdk-fixture"`, `"  "`),
+			change("Verification.SubmitIdentity", `"manual_kyc"`, `null`),
+		},
+		"Verification.IdentityActions": {
+			`{"actions":{"status":{"key":"pending"},"allowed_actions":{"wait_review":{},"resubmit_after_reject":{"allowed":false}}}}`,
+			change("Verification.IdentityActions", `"verification_uuid"`, `"other_field"`),
+			change("Verification.IdentityActions", `"sdk-fixture"`, `"unrelated"`),
+		},
+		"Verification.Requirements": {`{"requirements":{"identity":{"current":{"key":"pending"}},"card":{"current":{"key":"pending"}}}}`},
+		"Verification.Submit": {
+			`{"requirements":{"order":{"id":7},"identity":{"current":{"key":"pending"}},"card":{"current":{"key":"pending"}}}}`,
+			change("Verification.Submit", `"submitted": []`, `"submitted":{"identity":{"id":1,"purpose":"identity","uuid":"opaque","status":{"key":"pending"}}}`),
+			change("Verification.Submit", `"submitted": []`, `"submitted":{"identity":{"id":1,"purpose":"identity","uuid":"1","source":"manual_kyc","status":{"key":"pending"}}}`),
+		},
 		"Files.Begin": {
+			change("Files.Begin", `"file": {},`, ""),
+			change("Files.Begin", `"file": {}`, `"file": null`),
 			change("Files.Begin", "70df4c90", "invalid"),
 			change("Files.Begin", `"identity_verification"`, `"card_verification"`),
 			change("Files.Begin", `"pending"`, `"committed"`),
@@ -185,11 +226,33 @@ func TestIncompleteProjections(t *testing.T) {
 			change("Files.Commit", "70188c6d", "zz188c6d"),
 			change("Files.Commit", "70188c6d", "0188c6d"),
 		},
-		"Files.AttachField":          {`{"file":{"token":"opaque","public_id":"ref","name":"","extension":"","mime_type":"","expires_at":"now"}}`},
+		"Files.AttachField": {`{"file":{"token":"opaque","public_id":"ref","name":"","extension":"","mime_type":"","expires_at":"now"}}`},
+		"Subscriptions.Get": {
+			change("Subscriptions.Get", `"payload_version": "v2"`, `"payload_version": "v1"`),
+			change("Subscriptions.Get", `"hmac-sha256-v2"`, `"hmac-sha256-v1"`),
+		},
+		"Subscriptions.Test": {
+			change("Subscriptions.Test", `"deliveries": []`, `"deliveries":[{"id":"d","endpoint_id":"e","status":"queued","payload_version":"v1","signature_version":"v2","retry_blocked_reason":null}]`),
+			change("Subscriptions.Test", `"deliveries": []`, `"deliveries":[{"id":"d","endpoint_id":"e","status":"queued","payload_version":"v2","signature_version":null,"retry_blocked_reason":null}]`),
+		},
 		"Subscriptions.RotateSecret": {`{"endpoint":{"id":"ref","secret":""}}`},
 		"Subscriptions.List":         {`{"endpoints":[{}],"events":[],"limits":{}}`},
-		"Notifications.Events":       {`{"events":[{"id":"evt"}]}`},
-		"Notifications.Deliveries":   {`{"deliveries":[{"id":"d"}]}`},
+		"Notifications.Events": {
+			`{"events":[{"id":"evt"}]}`,
+			change("Notifications.Events", `"payload_version": "v2"`, `"payload_version": "v1"`),
+		},
+		"Notifications.Event": {
+			change("Notifications.Event", `"deliveries_count": 0`, `"deliveries_count":1,"deliveries":[{"id":"d","status":"queued","payload_version":"v2","signature_version":"v1","retry_blocked_reason":null}]`),
+		},
+		"Notifications.Deliveries": {
+			`{"deliveries":[{"id":"d"}]}`,
+			change("Notifications.Deliveries", `"payload_version": "v2"`, `"payload_version": "v1"`),
+		},
+		"Notifications.Delivery": {
+			change("Notifications.Delivery", `"signature_version": "v2"`, `"signature_version": "v1"`),
+			change("Notifications.Delivery", `"retry_blocked_reason": null`, `"retry_blocked_reason": "other"`),
+			change("Notifications.Delivery", `"payload_version": "v2",`, ""),
+		},
 	}
 	for id, method := range methods {
 		name := method.Service + "." + method.Method
@@ -237,7 +300,7 @@ func TestPageLimits(t *testing.T) {
 			case strings.HasSuffix(r.URL.Path, "/events"):
 				payload = `{"events":` + array(`{"id":"event","type":"order","status":"queued","payload":{"payload_version":"v2"},"deliveries_count":0}`) + `}`
 			case strings.HasSuffix(r.URL.Path, "/deliveries"):
-				payload = `{"deliveries":` + array(`{"id":"delivery","status":"queued"}`) + `}`
+				payload = `{"deliveries":` + array(`{"id":"delivery","status":"queued","payload_version":"v2","signature_version":"v2","retry_blocked_reason":null}`) + `}`
 			default:
 				t.Error("unexpected request")
 			}

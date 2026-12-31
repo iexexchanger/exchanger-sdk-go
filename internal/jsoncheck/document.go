@@ -12,6 +12,13 @@ import (
 // Object requires exactly one UTF-8 JSON object with distinct member names
 // at every level. Keys, collections and scalar values cost one token each.
 func Object(data []byte, maxTokens, maxArrayItems int) bool {
+	return ObjectWithFields(data, maxTokens, maxArrayItems, nil)
+}
+
+// ObjectWithFields additionally checks each decoded top-level name during the
+// bounded token pass. A nil predicate allows arbitrary names. Nested objects
+// keep their own contracts, including application-defined form fields.
+func ObjectWithFields(data []byte, maxTokens, maxArrayItems int, allowed func(string) bool) bool {
 	if !utf8.Valid(data) {
 		return false
 	}
@@ -21,7 +28,7 @@ func Object(data []byte, maxTokens, maxArrayItems int) bool {
 	if err != nil || first != json.Delim('{') || maxTokens < 1 {
 		return false
 	}
-	check := budget{decoder: decoder, remaining: maxTokens - 1, maxItems: maxArrayItems}
+	check := budget{decoder: decoder, remaining: maxTokens - 1, maxItems: maxArrayItems, allowed: allowed}
 	if !check.collection('{', 1) {
 		return false
 	}
@@ -35,6 +42,7 @@ type budget struct {
 	decoder   *json.Decoder
 	remaining int
 	maxItems  int
+	allowed   func(string) bool
 }
 
 // collection consumes everything through the closing delimiter. Controlling
@@ -59,6 +67,9 @@ func (b *budget) collection(open json.Delim, depth int) bool {
 				return false
 			}
 			if _, seen := names[name]; seen {
+				return false
+			}
+			if depth == 1 && b.allowed != nil && !b.allowed(name) {
 				return false
 			}
 			names[name] = struct{}{}

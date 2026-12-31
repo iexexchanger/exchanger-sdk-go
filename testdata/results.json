@@ -298,6 +298,7 @@
   "Files.Begin": {
     "upload_intent": {
       "allowed_extensions": ["jpg"],
+      "file": {},
       "id": 1,
       "max_bytes": 1048576,
       "purpose": "identity_verification",
@@ -324,6 +325,7 @@
   "Files.Status": {
     "upload_intent": {
       "allowed_extensions": [],
+      "file": {},
       "id": 1,
       "max_bytes": 0,
       "purpose": "identity_verification",
@@ -1044,11 +1046,14 @@
   "Verification.Identity": {
     "verification": {
       "id": 1,
-      "purpose": "identity_verification",
+      "purpose": "identity",
+      "source": "manual_kyc",
       "status": {
-        "key": "pending"
+        "key": "pending",
+        "verification_id": 1,
+        "verification_uuid": "sdk-fixture"
       },
-      "uuid": null
+      "uuid": "sdk-fixture"
     }
   },
   "Verification.IdentityActions": {
@@ -1062,7 +1067,9 @@
         }
       },
       "status": {
-        "key": "pending"
+        "key": "pending",
+        "verification_id": 1,
+        "verification_uuid": "sdk-fixture"
       }
     }
   },
@@ -1136,11 +1143,12 @@
   "Verification.SubmitIdentity": {
     "verification": {
       "id": 1,
-      "purpose": "identity_verification",
+      "purpose": "identity",
+      "source": "manual_kyc",
       "status": {
         "key": "pending"
       },
-      "uuid": null
+      "uuid": "sdk-fixture"
     }
   }
 }

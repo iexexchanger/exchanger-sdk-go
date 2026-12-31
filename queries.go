@@ -98,24 +98,20 @@ func (query RouteQuery) values() (url.Values, error) {
 type Selector struct {
 	nonBody
 	RouteID        int64
-	DirectionID    int64
 	FromCurrencyID int64
 	ToCurrencyID   int64
 	From           string
 	To             string
 }
 
-// values prepares the unprefixed route lookup parameters. A partial pair fails
-// before transmission unless the caller supplied a complete route identifier.
+// values prepares the unprefixed route lookup parameters. Supplying any
+// currency selector alongside an explicit route fails before transmission.
 func (query Selector) values() (url.Values, error) {
 	values := make(url.Values)
-	if !completePair(query.RouteID, query.DirectionID, query.FromCurrencyID, query.ToCurrencyID, query.From, query.To) {
+	if !completePair(query.RouteID, query.FromCurrencyID, query.ToCurrencyID, query.From, query.To) {
 		return nil, validationError("select a route or both exchange currencies")
 	}
 	if err := setNumber(values, "route_id", query.RouteID); err != nil {
-		return nil, err
-	}
-	if err := setNumber(values, "direction_id", query.DirectionID); err != nil {
 		return nil, err
 	}
 	if err := setNumber(values, "from_currency_id", query.FromCurrencyID); err != nil {

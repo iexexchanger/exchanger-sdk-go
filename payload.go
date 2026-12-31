@@ -68,11 +68,18 @@ func (s *session) payload(op operation.Definition, args arguments) (requestPaylo
 // validateJSON checks the byte budget before decoding any token. A replay
 // must be a single object with unique field names at all nesting levels.
 func validateJSON(body json.RawMessage, maxBytes int64) error {
+	return validateJSONFields(body, maxBytes, nil)
+}
+
+// validateJSONFields checks a saved document without materializing a second
+// copy. A field predicate restricts the root while the byte and complexity
+// limits still apply to every nested value.
+func validateJSONFields(body json.RawMessage, maxBytes int64, allowed func(string) bool) error {
 	if int64(len(body)) > maxBytes {
 		return validationError("JSON request exceeds the byte limit")
 	}
-	if !jsoncheck.Object(body, maxInputTokens, maxInputArrayItems) {
-		return validationError("expected a bounded UTF-8 JSON object with unique keys")
+	if !jsoncheck.ObjectWithFields(body, maxInputTokens, maxInputArrayItems, allowed) {
+		return validationError("expected a bounded UTF-8 JSON object with unique, supported keys")
 	}
 	return nil
 }

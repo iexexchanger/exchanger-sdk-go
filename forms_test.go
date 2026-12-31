@@ -97,7 +97,7 @@ func TestVerificationObjectOrEmptyArray(t *testing.T) {
 	}
 
 	var selected exchanger.VerificationReceipt
-	payload := `{"submitted":{"identity":{"id":21,"status":{"key":"approved"}}},"requirements":{}}`
+	payload := `{"submitted":{"identity":{"id":21,"uuid":"sdk-fixture","source":"manual_kyc","purpose":"identity","status":{"key":"approved"}}},"requirements":{}}`
 	if err := json.Unmarshal([]byte(payload), &selected); err != nil {
 		t.Fatal(err)
 	}

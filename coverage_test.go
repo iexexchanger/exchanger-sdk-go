@@ -250,7 +250,7 @@ func operationValue(typ reflect.Type, value any) reflect.Value {
 		exchanger.ReviewInput{Name: "Test", Text: "Sample", OrderID: "sample-order"},
 		exchanger.UploadInput{Purpose: "identity_verification"},
 		exchanger.VerificationQuery{RouteID: 101},
-		exchanger.CardInput{CardNumber: "1234", FileIntent: "fixture-intent"},
+		exchanger.CardInput{CardNumber: "1234", FileIntent: "70df4c90-2e0c-4f51-bf22-675fb00c6210"},
 		exchanger.IdentityInput{Fields: exchanger.Fields{"name": json.RawMessage(`"Sample"`)}},
 		exchanger.VerificationInput{Identity: &exchanger.IdentityInput{Fields: exchanger.Fields{"name": json.RawMessage(`"Sample"`)}}},
 		exchanger.SubscriptionInput{Name: "Sample", URL: "https://example.com/hook", Events: []string{"api.test"}},

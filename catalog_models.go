@@ -405,16 +405,14 @@ type RouteCapabilitiesRate struct {
 	SelectorFees FeeSelection `json:"selector_fees"`
 }
 
-// RouteCapabilityField defines an expected request field, its source and allowed
-// alternatives.
-//
-// Use the field key when transferring the customer's answer.
+// RouteCapabilityField identifies the request key and validation rules for
+// one checkout field. Use Source to place the control in the correct group
+// and submit the answer under Key exactly as supplied.
 type RouteCapabilityField struct {
 	Key          string            `json:"key"`
 	Required     bool              `json:"required"`
 	Type         string            `json:"type"`
 	Source       string            `json:"source"`
-	Aliases      []string          `json:"aliases"`
 	Alternatives []string          `json:"alternatives"`
 	Allowed      []json.RawMessage `json:"allowed"`
 	Schema       json.RawMessage   `json:"schema"`

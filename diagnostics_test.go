@@ -70,6 +70,50 @@ func TestRequestDiagnostics(t *testing.T) {
 	}
 }
 
+// TestWebhookDestinationProtocol checks that a new or edited destination
+// must use HTTPS even when the client itself runs against a loopback server.
+func TestWebhookDestinationProtocol(t *testing.T) {
+	client := fixtureClient(t, func(http.ResponseWriter, *http.Request) {
+		t.Error("invalid webhook destination reached the HTTP transport")
+	})
+	for _, destination := range []string{"http://example.test/hooks", "http://127.0.0.1:8000/hook"} {
+		input := exchanger.SubscriptionInput{Name: "Webhook", URL: destination, Events: []string{"order.created"}}
+		_, create := client.Subscriptions.Subscribe(t.Context(), input)
+		_, update := client.Subscriptions.Update(t.Context(), "endpoint", exchanger.SubscriptionUpdate{URL: destination})
+		if !isInvalid(create) || !isInvalid(update) {
+			t.Fatal("an insecure webhook receiver was accepted")
+		}
+	}
+}
+
+// TestWebhookReadVersions distinguishes a v2 endpoint with an omitted optional
+// payload version from a retired delivery. The archived record remains readable
+// with a reason and no active protocol versions.
+func TestWebhookReadVersions(t *testing.T) {
+	client := fixtureClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/deliveries/archive") {
+			writeResult(t, w, http.StatusOK, `{"delivery":{"id":"archive","status":"failed","attempt":1,
+				"endpoint":null,"event":null,"signature_version":null,"payload_version":null,
+				"retry_blocked_reason":"protocol_retired"}}`)
+			return
+		}
+		writeResult(t, w, http.StatusOK, `{"endpoint":{"id":"endpoint","name":"Example","url":"https://example.test",
+			"events":[],"status":"active","signing_algorithm":"hmac-sha256-v2"}}`)
+	})
+	if _, err := client.Subscriptions.Get(t.Context(), "endpoint"); err != nil {
+		t.Fatal(err)
+	}
+	reply, err := client.Notifications.Delivery(t.Context(), "archive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := reply.Data.Delivery
+	if record.PayloadVersion != nil || record.SignatureVersion != nil || record.RetryBlockedReason == nil ||
+		*record.RetryBlockedReason != "protocol_retired" {
+		t.Fatal("archived delivery did not preserve its protocol state")
+	}
+}
+
 // checkPrivateValue tests diagnostic channels independently of wire
 // serialization. Errors name only the type, keeping the sentinel private.
 func checkPrivateValue(t *testing.T, value any, marker string, body bool) {
