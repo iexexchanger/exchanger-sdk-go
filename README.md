@@ -1,6 +1,6 @@
-# iEXExchanger for Go
+# iEXExchanger Go SDK
 
-Build a checkout or a partner integration with Public API v3. The Go client covers route discovery, quotes, orders, payments and reporting. The `webhook` package verifies incoming v2 events independently of the HTTP client.
+Get exchange quotes, create orders and track payments with Public API v3.
 
 [API reference](docs/api.md) · [Integration guide](docs/workflows.md) · [Examples](examples/README.md)
 
