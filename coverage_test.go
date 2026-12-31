@@ -10,16 +10,16 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"reflect"
-	"strconv"
 	"strings"
 	"testing"
 
 	exchanger "github.com/iexexchanger/exchanger-sdk-go"
-	"github.com/iexexchanger/exchanger-sdk-go/api"
 )
 
-// operationContract records the independent wire expectations pinned from OpenAPI.
+// operationContract describes the expected HTTP request from the pinned API
+// specification. Its path samples and signing rules are independent of the SDK.
 type operationContract struct {
 	Method         string         `json:"method"`
 	Path           string         `json:"path"`
@@ -31,7 +31,8 @@ type operationContract struct {
 	RequiresKey    bool           `json:"requires_key"`
 }
 
-// sdkMethod identifies a method on one of the SDK's public service objects.
+// sdkMethod connects an operation ID to a resource field and its public Go
+// method. Both names must resolve on a fully initialized client.
 type sdkMethod struct {
 	Service string `json:"service"`
 	Method  string `json:"method"`
@@ -39,27 +40,29 @@ type sdkMethod struct {
 
 const fakeOperationKey = "sdk-operation-contract-01"
 
-// TestOperationCoverage checks the outgoing request of every public operation.
+// TestOperationCoverage exercises every registered HTTP operation against a
+// loopback server. A synthetic API error confirms the request reached the wire.
 func TestOperationCoverage(t *testing.T) {
 	var operations map[string]operationContract
-	if err := json.Unmarshal(readFixture(t, "operations.json"), &operations); err != nil {
+	if err := json.Unmarshal(contractFixture(t, "operations.json"), &operations); err != nil {
 		t.Fatal(err)
 	}
 	var methods map[string]sdkMethod
-	if err := json.Unmarshal(readFixture(t, "coverage.json"), &methods); err != nil {
+	if err := json.Unmarshal(contractFixture(t, "coverage.json"), &methods); err != nil {
 		t.Fatal(err)
 	}
 	var pinned struct {
+		Count            int    `json:"http_operations"`
 		OperationsSHA256 string `json:"operations_sha256"`
 	}
-	if err := json.Unmarshal(readFixture(t, "source.json"), &pinned); err != nil {
+	if err := json.Unmarshal(contractFixture(t, "source.json"), &pinned); err != nil {
 		t.Fatal(err)
 	}
-	digest := sha256.Sum256(readFixture(t, "operations.json"))
+	digest := sha256.Sum256(contractFixture(t, "operations.json"))
 	if hex.EncodeToString(digest[:]) != pinned.OperationsSHA256 {
 		t.Fatal("operation registry does not match its pinned checksum")
 	}
-	if len(operations) != 79 || len(methods) != len(operations) {
+	if pinned.Count <= 0 || len(operations) != pinned.Count || len(methods) != len(operations) {
 		t.Fatalf("operation manifest has %d entries and SDK test has %d", len(operations), len(methods))
 	}
 
@@ -78,14 +81,16 @@ func TestOperationCoverage(t *testing.T) {
 			defer server.Close()
 
 			client, err := exchanger.New(exchanger.Config{
-				Origin: server.URL, BearerToken: fixtureToken, HMACSecret: fixtureSecret,
+				BaseURL:               server.URL,
+				APIKey:                contractToken,
+				Secret:                contractSecret,
 				AllowInsecureLoopback: true,
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
 			err = invokeOperation(t, client, binding, operation)
-			var apiError *api.APIError
+			var apiError *exchanger.APIError
 			if !errors.As(err, &apiError) || apiError.Code != "sdk_contract_probe" {
 				t.Fatalf("method did not return the wire response: %v", err)
 			}
@@ -93,7 +98,9 @@ func TestOperationCoverage(t *testing.T) {
 	}
 }
 
-// checkOperationRequest verifies the HTTP request and independently verifies its HMAC.
+// checkOperationRequest verifies the HTTP method, path, content type and
+// authentication policy. It reconstructs each signature from the exact bytes
+// received.
 func checkOperationRequest(t *testing.T, request *http.Request, operation operationContract) {
 	t.Helper()
 	if request.Method != operation.Method || request.URL.EscapedPath() != "/api/v3"+operation.SamplePath {
@@ -158,7 +165,7 @@ func checkOperationRequest(t *testing.T, request *http.Request, operation operat
 	}
 	timestamp := request.Header.Get("X-Api-Timestamp")
 	nonce := request.Header.Get("X-Api-Nonce")
-	if request.Header.Get("Authorization") != "Bearer "+fixtureToken ||
+	if request.Header.Get("Authorization") != "Bearer "+contractToken ||
 		request.Header.Get("X-Api-Signature-Version") != "v2" || timestamp == "" || nonce == "" {
 		t.Error("private request omitted authentication headers")
 	}
@@ -167,21 +174,23 @@ func checkOperationRequest(t *testing.T, request *http.Request, operation operat
 		"v2", request.Method, request.URL.EscapedPath(), request.URL.RawQuery,
 		hex.EncodeToString(digest[:]), timestamp, nonce, key,
 	}, "\n")
-	mac := hmac.New(sha256.New, []byte(fixtureSecret))
+	mac := hmac.New(sha256.New, []byte(contractSecret))
 	mac.Write([]byte(canonical))
 	if got, want := request.Header.Get("X-Api-Signature"), "sha256="+hex.EncodeToString(mac.Sum(nil)); got != want {
 		t.Error("signature does not cover the transmitted request")
 	}
 }
 
-// invokeOperation calls the public service method using the manifest's path samples.
+// invokeOperation resolves a method from the coverage manifest and binds the
+// path samples in URL order. The method receives the test's cancellation
+// context.
 func invokeOperation(t *testing.T, client *exchanger.Client, binding sdkMethod, operation operationContract) error {
 	t.Helper()
-	svc := reflect.ValueOf(client).MethodByName(binding.Service)
-	if !svc.IsValid() {
+	svc := reflect.ValueOf(client).Elem().FieldByName(binding.Service)
+	if !svc.IsValid() || svc.IsNil() {
 		t.Fatalf("service %s does not exist", binding.Service)
 	}
-	method := svc.Call(nil)[0].MethodByName(binding.Method)
+	method := svc.MethodByName(binding.Method)
 	if !method.IsValid() {
 		t.Fatalf("method %s.%s does not exist", binding.Service, binding.Method)
 	}
@@ -212,60 +221,86 @@ func invokeOperation(t *testing.T, client *exchanger.Client, binding sdkMethod, 
 	}
 	result := method.Call(values)
 	if result[1].IsNil() {
+		if result[0].IsNil() {
+			t.Fatal("successful method returned no result")
+		}
+		meta := result[0].Elem().FieldByName("Meta").Interface().(exchanger.Metadata)
+		if meta.RequestID != "contract" || meta.CorrelationID != "trace" {
+			t.Fatal("successful method lost response metadata")
+		}
 		return nil
+	}
+	if !result[0].IsNil() {
+		t.Fatal("method exposed partial data alongside an error")
 	}
 	return result[1].Interface().(error)
 }
 
-// operationValue supplies minimal request input for the transport probe.
+// operationValue supplies typed input for a loopback contract probe.
+// Resource-specific samples satisfy local validation without relying on a live
+// account.
 func operationValue(typ reflect.Type, value any) reflect.Value {
-	if typ == reflect.TypeFor[api.Upload]() {
-		return reflect.ValueOf(api.Upload{Filename: "fixture.txt", ContentType: "text/plain", Content: []byte("synthetic upload")})
+	samples := []any{
+		exchanger.Selector{RouteID: 101},
+		exchanger.QuoteInput{RouteID: 101, Amount: "10.00"},
+		exchanger.OrderInput{QuoteInput: exchanger.QuoteInput{RouteID: 101, Amount: "10.00"}},
+		exchanger.PayoutInput{CurrencyID: 7, Wallet: "example-wallet"},
+		exchanger.Upload{Filename: "fixture.txt", ContentType: "text/plain", Data: []byte("synthetic upload")},
+		exchanger.ConfirmInput{Type: "paid"},
+		exchanger.ReviewInput{Name: "Test", Text: "Sample", OrderID: "sample-order"},
+		exchanger.UploadInput{Purpose: "identity_verification"},
+		exchanger.VerificationQuery{RouteID: 101},
+		exchanger.CardInput{CardNumber: "1234", FileIntent: "fixture-intent"},
+		exchanger.IdentityInput{Fields: exchanger.Fields{"name": json.RawMessage(`"Sample"`)}},
+		exchanger.VerificationInput{Identity: &exchanger.IdentityInput{Fields: exchanger.Fields{"name": json.RawMessage(`"Sample"`)}}},
+		exchanger.SubscriptionInput{Name: "Sample", URL: "https://example.com/hook", Events: []string{"api.test"}},
+		exchanger.SubscriptionUpdate{Name: "Sample"},
 	}
-	if typ == reflect.TypeFor[api.RequestOptions]() {
-		return reflect.Zero(typ)
-	}
-	if typ.Kind() == reflect.Pointer {
-		pointer := reflect.New(typ.Elem())
-		pointer.Elem().Set(operationValue(typ.Elem(), value))
-		return pointer
-	}
-	output := reflect.New(typ).Elem()
-	switch typ.Kind() {
-	case reflect.String:
-		sample := "sdk-fixture"
-		if value != nil {
-			sample = fmt.Sprint(value)
+	for _, sample := range samples {
+		if reflect.TypeOf(sample) == typ {
+			return reflect.ValueOf(sample)
 		}
-		output.SetString(sample)
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		sample := int64(101)
-		if value != nil {
-			if n, err := strconv.ParseInt(fmt.Sprint(value), 10, 64); err == nil {
-				sample = n
-			}
-		}
-		output.SetInt(sample)
-	case reflect.Struct:
-		for index := range output.NumField() {
-			field := output.Field(index)
-			if !field.CanSet() {
-				continue
-			}
-			name := strings.Split(typ.Field(index).Tag.Get("json"), ",")[0]
-			switch name {
-			case "amount", "receive_amount":
-				if field.Kind() == reflect.String || (field.Kind() == reflect.Pointer && field.Type().Elem().Kind() == reflect.String) {
-					field.Set(operationValue(field.Type(), "10"))
-				}
-			case "route_id", "currency_id":
-				if field.Kind() >= reflect.Int && field.Kind() <= reflect.Int64 {
-					field.SetInt(101)
-				}
-			}
-		}
-	case reflect.Map:
-		output.Set(reflect.MakeMap(typ))
 	}
-	return output
+	out := reflect.New(typ).Elem()
+	if value != nil {
+		switch typ.Kind() {
+		case reflect.Int64:
+			out.SetInt(int64(value.(float64)))
+		case reflect.String:
+			out.SetString(fmt.Sprint(value))
+		}
+	}
+	return out
+}
+
+const contractToken = "42|synthetic-ping-token"
+const contractSecret = "sdk-unit-test-secret"
+
+// contractFixture loads pinned wire expectations from disk independently of
+// the Go definitions used to build actual requests.
+func contractFixture(t *testing.T, name string) []byte {
+	t.Helper()
+	body, err := os.ReadFile("testdata/contract/" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return body
+}
+
+// fixtureClient restricts network calls to a disposable loopback server.
+// The supplied handler can inspect signed requests without real credentials.
+func fixtureClient(t *testing.T, handler http.HandlerFunc) *exchanger.Client {
+	t.Helper()
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	client, err := exchanger.New(exchanger.Config{
+		BaseURL:               server.URL,
+		APIKey:                contractToken,
+		Secret:                contractSecret,
+		AllowInsecureLoopback: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client
 }

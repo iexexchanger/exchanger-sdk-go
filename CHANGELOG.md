@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased · 0.2.0
+
+- Released the SDK under the [MIT License](LICENSE).
+- Built a new client with fourteen resources over one shared connection. The [integration guide](docs/workflows.md) covers configuration, checkout, recovery and incoming events.
+- Bound all 79 Public API operations to a native catalog generated from OpenAPI. Each operation owns its route template, authentication, body format and operation key policy.
+- Introduced typed requests, result models, structured failures and tracing metadata. Monetary inputs preserve decimal precision and route snapshots carry the published form revision.
+- Added bounded page traversal, standalone webhook verification and explicit recovery for saved writes.
+- Reject unknown fields in saved payouts before submission. Omitted or null amounts still request the full balance.
+- Verify the destination currency when a payout receipt supplies one. Historical receipts can still have a null currency.
+- Stop pagination when a continuation changes the original ordering or fails to advance.
+- Check that a verification lookup includes an order, a route or both payment systems before sending it.
+- Preserve numeric rate selectors on order recovery and check that quotes, order amounts and payout decisions match the requested operation.
+- Accept new webhook envelope fields while checking the signed event type, creation time and test marker before dispatch.
+- Added eleven executable examples and public distribution checks. The API in this release requires updating application code before upgrading.
+
 ## v0.1.0 — 2026-12-05
 
 - Added nine executable examples covering health checks, catalogs, quotes, orders, partner balances, preflight, and bounded webhook verification.
@@ -44,5 +59,5 @@
 - Covered all 79 HTTP operations across the platform, exchange, orders, verification, account, partner and webhook services.
 - Added exact-byte request signing for nested query parameters, JSON, and single-file multipart uploads.
 - Added caller-owned idempotency for order creation, receipt uploads and partner payouts, with replay metadata on responses.
-- Added an independent incoming webhook verifier and a shared fixture signed by the JPcoin server implementation.
+- Added an independent incoming webhook verifier and a shared fixture signed by the API server.
 - Added coverage checks against the pinned OpenAPI operation registry and an opt-in isolated sandbox scenario.

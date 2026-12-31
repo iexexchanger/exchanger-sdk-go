@@ -1,0 +1,64 @@
+# Integration guide
+
+[Quick start](../README.md) · [API reference](api.md) · [Examples](../examples/README.md)
+
+## Configure once and scope each call
+
+Call `exchanger.New` once for each installation and credential pair. Share the configured client across goroutines and pass a context to every network call. Configure a custom `http.RoundTripper` through `Config.Transport` when the application needs to observe requests. It must preserve the signed target and body.
+
+```go
+func listRoutes(ctx context.Context, catalog *exchanger.Catalog) error {
+    options := exchanger.Options{
+        Locale:        "en",
+        CorrelationID: "checkout-417",
+    }
+    routes, err := catalog.Routes(ctx, exchanger.RouteQuery{}, options)
+    if err != nil {
+        return err
+    }
+    fmt.Println(routes.Meta.RequestID)
+    return nil
+}
+```
+
+Pass `client.Catalog` to this function to keep a worker independent of write operations. The incoming context controls cancellation. The optional settings affect only the current attempt.
+
+## Follow a customer through checkout
+
+| Step | Data to carry forward |
+| --- | --- |
+| Discover the route | The ordered currency pair, route ID, available actions and upload rules. |
+| Collect the form | Keep the source, destination, direction and user field groups separate. Use each field's key and its exact submitted value. |
+| Request a quote | Preserve the original decimal input and the full returned snapshot, including any form revision. |
+| Run preflight | Inspect missing fields and validation issues. External checks may still be pending after local tests pass. |
+| Submit once | Save the approved request bytes and key before the first attempt. Record the resulting public order ID. |
+| Collect payment | Prepare the destination if the route requires it. Fetch the instructions for display. Track provider confirmation separately from the customer's payment declaration. |
+
+A form option can have the value `"007"` and the label `"Central office"`. Submit `"007"`. A conditional field depending on that option must compare the stored string in its own group. If the quote expires or the form revision changes, refresh the route, quote the new input and ask for confirmation again.
+
+Files for a route field are uploaded against that route, group and field ID. The returned token belongs in the matching field. Identity documents follow an upload intent with its own purpose and expiry. A payment receipt belongs to an existing order.
+
+## Recover a write after a timeout
+
+1. Serialize the approved order with `order.JSON()`. Store the bytes and a unique operation key atomically in your application.
+2. Call `client.Exchange.SubmitJSON(ctx, body, key)`. Use a separate key for each independent order, withdrawal or receipt.
+3. If the connection fails, first check for a known result. Within the server's retention window, use the saved bytes and key to repeat the same operation. The SDK signs a fresh request for each attempt.
+4. Record the returned identifier against the operation key before acknowledging the job. Check `reply.Meta.IdempotencyReplayed` for an HTTP replay. A second worker can receive the same identifier, so enforce uniqueness in storage even when the flag is false.
+
+### Recover a partner payout
+
+A payout debits the partner balance in its base currency. The `currency_id` selects the currency delivered to the wallet. An omitted or null `amount` requests the entire available balance. For a partial payout, save an explicit decimal string with the approved `currency_id` and `wallet`. A saved payout with an unknown field such as `amout` is rejected before transmission.
+
+Check `reply.Data.Replayed` as well as `reply.Meta.IdempotencyReplayed`. The first flag belongs to the payout result. The second records whether the server marked this response as a replay. A cached response can contain the original result. Reconcile by operation key and payout ID before starting any follow-up action.
+
+The key must contain 8 to 191 ASCII letters, digits, periods, underscores, colons or hyphens. A correlation ID links calls for tracing. It cannot deduplicate a write. For a receipt, retain the original file bytes, file name and MIME type alongside its key.
+
+## Receive events
+
+Use the signing secret from the successful subscription or rotation response for the corresponding destination. Keep it separate from the account token and outbound API signing secret.
+
+Verify each delivery with `client.Notifications.Verifier(secret)` followed by `verifier.Verify(request.Header, body)`. A receiver that has no API credentials can use `webhook.New(secret)` independently. Give the verifier the exact body bytes and uncombined header values before any JSON middleware changes them.
+
+Reject a failed verification without applying changes. For a verified notification, check `event.Test` before triggering business actions. Save `event.ID` under a unique constraint with the resulting change. A retry may have a different delivery attempt number and the same event ID.
+
+An order notification describes a transition that already happened. Read `client.Orders.Summary(ctx, id)` for the latest stored status and `client.Orders.Actions(ctx, id)` for the actions currently available to the customer. Handle a rejection if the order changes between the read and the next write.

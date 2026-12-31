@@ -1,129 +1,106 @@
 package exchanger
 
-import (
-	"errors"
-	"fmt"
-	"io"
-	"math"
-
-	"github.com/iexexchanger/exchanger-sdk-go/api/account"
-	"github.com/iexexchanger/exchanger-sdk-go/api/exchange"
-	"github.com/iexexchanger/exchanger-sdk-go/api/partner"
-	"github.com/iexexchanger/exchanger-sdk-go/api/platform"
-	"github.com/iexexchanger/exchanger-sdk-go/api/verification"
-	"github.com/iexexchanger/exchanger-sdk-go/api/webhooks"
-	"github.com/iexexchanger/exchanger-sdk-go/internal/httpclient"
-)
-
-// Client exposes the services configured for one iEXExchanger installation.
-// A Client constructed by New can be shared by concurrent callers.
+// Client is the entry point for one installation and credential set. Create it
+// with [New] and reuse its resources across goroutines. Leave the resource
+// fields unchanged and use a concurrency-safe transport when supplying your
+// own.
+//
+// Each REST method takes a context for cancellation and a deadline. Supply at
+// most one [Options] value to set a locale or correlation ID for that call. A
+// successful [Result] keeps typed data and response metadata together. Treat
+// the raw envelope as private.
+//
+// Use errors.As to distinguish a local [ValidationError] from an [APIError], a
+// [ProtocolError] or a [TransportError]. When a write times out, the server may
+// already have accepted it. Keep the original payload and key to recover the
+// same operation. The client does not automatically repeat requests.
 type Client struct {
-	platform     *platform.Client
-	exchange     *exchange.Client
-	orders       *exchange.OrdersClient
-	verification *verification.Client
-	account      *account.Client
-	partner      *partner.Client
-	webhooks     *webhooks.Client
+	nonBody
+
+	// System checks availability and authentication independently. Inspect
+	// token health and quota before scheduling a large import.
+	System *System
+
+	// Registry resolves contract versions and schema documents. Use the
+	// matching public or signed index to discover available keys.
+	Registry *Registry
+
+	// Catalog locates enabled directions for the selected currencies. Read the
+	// route capabilities to build the current exchange form.
+	Catalog *Catalog
+
+	// Exchange prices drafts, runs preflight and submits orders. Persist the
+	// reviewed request and key before committing an exchange.
+	Exchange *Exchange
+
+	// Orders reads a single exchange and applies customer actions. Check the
+	// permitted transitions before declaring payment or cancelling.
+	Orders *Orders
+
+	// History searches the client’s orders and lists status labels. Use bounded
+	// page traversal to import matching records incrementally.
+	History *History
+
+	// Payments prepares instructions and reports provider progress. Attaching a
+	// receipt and confirming payment are separate actions.
+	Payments *Payments
+
+	// Verification discovers identity and card requirements. Submit only the
+	// evidence requested for the current account or order.
+	Verification *Verification
+
+	// Files uploads verification evidence and route attachments. Use intent
+	// UUIDs for verification and scoped tokens for form fields.
+	Files *Files
+
+	// Account reads the customer profile and manages reviews. Inspect the
+	// current token grants before offering a signed workflow.
+	Account *Account
+
+	// Partners reports referral activity and commission balances. Match each
+	// bonus adjustment to its original exchange when reconciling.
+	Partners *Partners
+
+	// Payouts previews fees and submits partner withdrawals. Check confirmation
+	// requirements before interpreting a pending request.
+	Payouts *Payouts
+
+	// Subscriptions configures webhook receivers and signing secrets. Save each
+	// newly issued secret with its endpoint ID before leaving the setup flow.
+	Subscriptions *Subscriptions
+
+	// Notifications tracks events and delivery attempts. Verify inbound
+	// signatures locally and deduplicate by event ID.
+	Notifications *Notifications
 }
 
-// Format writes a constant diagnostic so formatting a client never traverses
-// service executors that hold reusable API credentials.
-func (Client) Format(state fmt.State, _ rune) {
-	_, _ = io.WriteString(state, "exchanger client")
-}
-
-// New validates config and constructs a client. A malformed origin, partial
-// credentials, invalid header value, negative timeout, or invalid response,
-// upload, or query limit returns an error.
+// New validates config and binds the resource clients to a single HTTP session.
+// Construction performs no network I/O and returns a nil client on invalid
+// settings.
+//
+// Omit both credential fields for public discovery. To check a configured API
+// key and secret, call [System.Authenticate] through the returned client.
+// Incoming webhooks use their own endpoint secret with
+// [Notifications.Verifier].
 func New(config Config) (*Client, error) {
-	origin, err := parseOrigin(config.Origin, config.AllowInsecureLoopback)
+	session, err := newSession(config)
 	if err != nil {
 		return nil, err
 	}
-
-	if (config.BearerToken == "") != (config.HMACSecret == "") {
-		return nil, errors.New("exchanger: bearer token and HMAC secret must be configured together")
-	}
-	if !validHeaderValue(config.BearerToken) || !httpclient.ValidLocale(config.Locale) {
-		return nil, errors.New("exchanger: invalid bearer token or locale header value")
-	}
-	if config.Timeout < 0 {
-		return nil, errors.New("exchanger: timeout must be non-negative")
-	}
-	if config.MaxResponseBytes < 0 || config.MaxResponseBytes == math.MaxInt64 {
-		return nil, errors.New("exchanger: maximum response size must be non-negative and below the int64 limit")
-	}
-	if config.MaxUploadBytes < 0 {
-		return nil, errors.New("exchanger: maximum upload size must be non-negative")
-	}
-	if config.MaxUploadBytes == math.MaxInt64 {
-		return nil, errors.New("exchanger: maximum upload size must remain below the int64 limit")
-	}
-	if config.MaxRequestBytes < 0 || config.MaxRequestBytes == math.MaxInt64 {
-		return nil, errors.New("exchanger: maximum JSON request size must be non-negative and below the int64 limit")
-	}
-	if config.MaxResponseTokens < 0 || config.MaxResponseArrayItems < 0 || config.MaxQueryPairs < 0 || config.MaxQueryBytes < 0 {
-		return nil, errors.New("exchanger: response complexity and query limits must be non-negative")
-	}
-
-	timeout := config.Timeout
-	if timeout == 0 {
-		timeout = defaultTimeout
-	}
-
-	executor := httpclient.New(httpclient.Config{
-		Origin: origin, Token: config.BearerToken, Secret: config.HMACSecret,
-		Locale: config.Locale, Timeout: timeout, Transport: config.Transport,
-		MaxResponseBytes: config.MaxResponseBytes, MaxResponseTokens: config.MaxResponseTokens,
-		MaxResponseArrayItems: config.MaxResponseArrayItems,
-		MaxUploadBytes:        config.MaxUploadBytes,
-		MaxRequestBytes:       config.MaxRequestBytes,
-		MaxQueryPairs:         config.MaxQueryPairs, MaxQueryBytes: config.MaxQueryBytes,
-	})
-
 	return &Client{
-		platform:     platform.New(executor),
-		exchange:     exchange.New(executor),
-		orders:       exchange.NewOrders(executor),
-		verification: verification.New(executor),
-		account:      account.New(executor),
-		partner:      partner.New(executor),
-		webhooks:     webhooks.New(executor),
+		System:        &System{session: session},
+		Registry:      &Registry{session: session},
+		Catalog:       &Catalog{session: session},
+		Exchange:      &Exchange{session: session},
+		Orders:        &Orders{session: session},
+		History:       &History{session: session},
+		Payments:      &Payments{session: session},
+		Verification:  &Verification{session: session},
+		Files:         &Files{session: session},
+		Account:       &Account{session: session},
+		Partners:      &Partners{session: session},
+		Payouts:       &Payouts{session: session},
+		Subscriptions: &Subscriptions{session: session},
+		Notifications: &Notifications{session: session},
 	}, nil
-}
-
-// Platform returns the client for platform operations and health checks.
-func (c *Client) Platform() *platform.Client {
-	return c.platform
-}
-
-// Exchange returns the service for catalog, quote, and simulation operations.
-func (c *Client) Exchange() *exchange.Client {
-	return c.exchange
-}
-
-// Orders returns the service for order, payment, and receipt operations.
-func (c *Client) Orders() *exchange.OrdersClient {
-	return c.orders
-}
-
-// Verification returns the service for verification and upload intents.
-func (c *Client) Verification() *verification.Client {
-	return c.verification
-}
-
-// Account returns the service for the authenticated profile and reviews.
-func (c *Client) Account() *account.Client {
-	return c.account
-}
-
-// Partner returns the service for partner statistics, referrals, and payouts.
-func (c *Client) Partner() *partner.Client {
-	return c.partner
-}
-
-// Webhooks returns the service for webhook subscriptions, events, and deliveries.
-func (c *Client) Webhooks() *webhooks.Client {
-	return c.webhooks
 }

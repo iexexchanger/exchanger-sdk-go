@@ -1,0 +1,167 @@
+package exchanger
+
+import "encoding/json"
+
+var (
+	checkDynamicField = all(
+		record(members{"key": nonempty, "type": nonempty, "required": flag}),
+		optional("required_when", record(members{"field": nonempty, "value": text})),
+		optional("options", collection(record(members{"label": text, "value": text}))),
+	)
+	checkPaymentSystemPage = page(record(members{
+		"id": positiveID, "type": func(value any) bool { return value == "payment_system" },
+	}))
+	checkExchangeRoutePage   = page(identifier)
+	checkExchangeRouteDetail = all(
+		record(members{"route": identifier, "snapshot": objectOnly}),
+		snapshotMatchesRoute,
+	)
+	checkCapabilityReport = record(members{"capabilities": all(
+		record(members{
+			"version": nonempty, "route_id": positiveID, "status": objectOnly,
+			"actions": objectOrEmpty, "amounts": objectOnly, "fields": collection(objectOnly),
+			"rate": record(members{"selector_fees": record(members{
+				"mode": nonempty, "options": collection(objectOnly),
+			})}),
+			"endpoints": objectOnly, "snapshot": objectOnly,
+		}),
+		func(value any) bool {
+			object := value.(map[string]any)
+			snapshot := object["snapshot"].(map[string]any)
+			return snapshot["route_id"] == object["route_id"]
+		},
+	)})
+	quote = record(members{
+		"route":   identifier,
+		"amounts": record(members{"give": nonempty, "receive": nonempty}),
+		"rate":    record(members{"value": nonempty}),
+	})
+	checkQuoteResult = all(record(members{"quote": quote, "snapshot": objectOnly}), snapshotMatchesQuote)
+	preflight        = all(
+		record(members{
+			"allowed": flag, "can_create_order": flag,
+			"checks":         record(members{"local": nonempty, "external": nonempty}),
+			"missing_fields": collection(objectOnly), "validation_errors": objectOrEmpty,
+			"validation_issues": collection(record(members{"code": nonempty, "message": text})),
+			"quote":             quote, "operation_contract": all(
+				checkExchangeRouteDetail, record(members{"version": nonempty}),
+			),
+			"requirements": objectOnly, "snapshot": objectOnly,
+		}),
+		snapshotMatchesQuote,
+		func(value any) bool {
+			object := value.(map[string]any)
+			contract := object["operation_contract"].(map[string]any)
+			return contract["route"].(map[string]any)["id"] == object["snapshot"].(map[string]any)["route_id"]
+		},
+	)
+	checkPreflightResult  = record(members{"preflight": preflight})
+	checkSimulationResult = record(members{"simulation": record(members{
+		"id": nonempty, "event_id": nonempty,
+		"will_create_order": func(value any) bool { return value == false },
+		"created_task_id":   func(value any) bool { return value == nil },
+		"preflight":         preflight,
+	})})
+	orderState = record(members{
+		"id": integer, "key": nonempty, "name": text,
+		"is_final": flag, "is_payment_flow": flag, "is_problem": flag,
+	})
+	checkOrder = record(members{
+		"id": positiveID, "public_id": nonempty, "status": orderState,
+		"amounts": record(members{
+			"give": nonempty, "receive": nonempty, "rate": nullable(text),
+			"give_with_commission": nullable(text), "receive_with_commission": nullable(text),
+		}),
+	})
+	checkOrderPage                  = page(checkOrder)
+	checkOrderReceipt               = record(members{"order": checkOrder})
+	checkOrderStatus                = record(members{"status": orderState, "order": checkOrder})
+	publicOrder                     = record(members{"public_id": nonempty, "tracking_id": nullable(text)})
+	checkExchangeOrderStatusSummary = record(members{"order": publicOrder, "status": orderState, "updated_at": nullable(text)})
+	checkStatusList                 = record(members{
+		"statuses": collection(orderState),
+	})
+	checkActionReport = record(members{"actions": record(members{
+		"status": record(members{"id": integer, "key": nonempty}), "allowed_actions": objectOrEmpty,
+		"transitions": collection(objectOnly), "requirements": objectOnly,
+	})})
+	instructions = record(members{
+		"tracking_id": text, "status": nonempty, "mode": nonempty, "amount": nonempty,
+		"payment_expires_at": nullable(text), "currency": nullable(text),
+		"network": nullable(text), "details": nullable(objectOnly),
+	})
+	checkPaymentInstructions = record(members{"payment_instructions": all(instructions, checkDestination)})
+	checkPaymentPreparation  = record(members{"payment_instructions": all(instructions, func(value any) bool {
+		return value.(map[string]any)["details"] == nil
+	})})
+	checkExchangeOrderPaymentStatus = record(members{
+		"order": publicOrder,
+		"payment": record(members{
+			"checking": flag, "provider_confirmed": flag, "provider_confirmed_at": nullable(text),
+			"current_status": nullable(record(members{"key": nonempty, "value": integer, "updated_at": nullable(text)})),
+			"timeline": collection(record(members{
+				"key": nonempty, "status_value": nullable(integer), "state": nonempty, "occurred_at": nullable(text),
+			})),
+			"timeline_truncated": flag,
+		}),
+	})
+	checkReceiptResult         = record(members{"receipt": identifier})
+	checkExchangeOrderReceipts = record(members{"receipts": page(identifier), "next_after_id": nullable(positiveID)})
+)
+
+// checkDestination verifies the selected payment channel. A pending order
+// can have no payment details. Nonempty details must identify a destination.
+func checkDestination(value any) bool {
+	object := value.(map[string]any)
+	details := object["details"]
+	if details == nil {
+		return true
+	}
+	switch object["mode"] {
+	case "checkout":
+		return record(members{"checkout_url": nonempty})(details)
+	case "requisites":
+		return record(members{
+			"account": nonempty, "memo": nullable(text), "bank": nullable(text),
+			"fields": collection(record(members{"key": text, "name": text, "value": text, "comment": nullable(text)})),
+		})(details)
+	default:
+		return false
+	}
+}
+
+// snapshotMatchesRoute compares the two exact JSON identifiers after the
+// route and snapshot objects have passed their structural checks.
+func snapshotMatchesRoute(value any) bool {
+	object := value.(map[string]any)
+	route := object["route"].(map[string]any)
+	snapshot := object["snapshot"].(map[string]any)
+	return snapshot["route_id"] == route["id"].(json.Number)
+}
+
+// snapshotMatchesQuote rejects a signed form issued for a different route.
+// The caller first verifies the presence of the quote, route and snapshot.
+func snapshotMatchesQuote(value any) bool {
+	object := value.(map[string]any)
+	route := object["quote"].(map[string]any)["route"].(map[string]any)
+	snapshot := object["snapshot"].(map[string]any)
+	return snapshot["route_id"] == route["id"].(json.Number)
+}
+
+// checkExchangeRouteFor ties the route projection to the requested identifier
+// before returning any of the installation's exchange settings.
+func checkExchangeRouteFor(routeID int64) guard {
+	return record(members{"id": equalID(routeID)})
+}
+
+// checkExchangeRouteDetailFor checks both the URL identity and the route
+// bound to the snapshot used to prepare an order.
+func checkExchangeRouteDetailFor(routeID int64) guard {
+	return withResourceID(checkExchangeRouteDetail, routeID, "route")
+}
+
+// checkCapabilityReportFor applies the same route identity requirement to
+// the capabilities matrix and the corresponding entry point.
+func checkCapabilityReportFor(routeID int64) guard {
+	return all(checkCapabilityReport, record(members{"capabilities": record(members{"route_id": equalID(routeID)})}))
+}

@@ -1,35 +1,24 @@
+// Command 02_signed_ping checks the current API credentials.
 package main
 
 import (
 	"context"
-	"log"
-	"time"
 
-	"github.com/iexexchanger/exchanger-sdk-go/examples/internal/exampleenv"
+	exchanger "github.com/iexexchanger/exchanger-sdk-go"
+	"github.com/iexexchanger/exchanger-sdk-go/examples/internal/demo"
 )
 
-// main reports an example failure without printing configuration or credentials.
+// main performs one authenticated check. The trace ID can help identify
+// the successful request without printing the response or the credentials.
 func main() {
-	if err := run(); err != nil {
-		log.Fatal(err)
-	}
-}
-
-// run verifies that the issued Bearer token and HMAC secret authorize a request.
-func run() error {
-	client, err := exampleenv.Client(true)
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	response, err := client.Platform().PrivatePing(ctx)
-	if err != nil {
-		return err
-	}
-	return exampleenv.Output(struct {
-		Status    string `json:"status"`
-		SiteName  string `json:"site_name"`
-		RequestID string `json:"request_id"`
-	}{response.Result.Status, response.Result.SiteName, response.Metadata.RequestID})
+	demo.Signed(func(ctx context.Context, client *exchanger.Client) error {
+		reply, err := client.System.Authenticate(ctx)
+		if err != nil {
+			return err
+		}
+		return demo.Print(map[string]string{
+			"status":     reply.Data.Status,
+			"request_id": reply.Meta.RequestID,
+		})
+	})
 }

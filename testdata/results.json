@@ -1,0 +1,1140 @@
+{
+  "Account.Profile": {
+    "balance": null,
+    "id": 42
+  },
+  "Account.Review": {
+    "review": {
+      "id": 1,
+      "name": null,
+      "order": null,
+      "rating": 0,
+      "status": {
+        "id": 0,
+        "name": "moderation"
+      },
+      "text": null
+    }
+  },
+  "Account.Reviews": [
+    {
+      "id": 1,
+      "name": null,
+      "order": null,
+      "rating": 0,
+      "status": {
+        "id": 0,
+        "name": "moderation"
+      },
+      "text": null
+    }
+  ],
+  "Catalog.Capabilities": {
+    "capabilities": {
+      "actions": {},
+      "amounts": {},
+      "endpoints": {},
+      "fields": [],
+      "rate": {
+        "selector_fees": {
+          "mode": "single",
+          "options": []
+        }
+      },
+      "route_id": 101,
+      "snapshot": {
+        "expires_at": "2026-01-01T00:15:00Z",
+        "expiry_signature": "proof",
+        "generated_at": "2026-01-01T00:00:00Z",
+        "hash": "hash",
+        "route_id": 101,
+        "version": "v1"
+      },
+      "status": {},
+      "version": "v1"
+    }
+  },
+  "Catalog.Details": {
+    "route": {
+      "id": 101
+    },
+    "snapshot": {
+      "expires_at": "2026-01-01T00:15:00Z",
+      "expiry_signature": "proof",
+      "generated_at": "2026-01-01T00:00:00Z",
+      "hash": "hash",
+      "route_id": 101,
+      "version": "v1"
+    }
+  },
+  "Catalog.PairCapabilities": {
+    "capabilities": {
+      "actions": {},
+      "amounts": {},
+      "endpoints": {},
+      "fields": [],
+      "rate": {
+        "selector_fees": {
+          "mode": "single",
+          "options": []
+        }
+      },
+      "route_id": 101,
+      "snapshot": {
+        "expires_at": "2026-01-01T00:15:00Z",
+        "expiry_signature": "proof",
+        "generated_at": "2026-01-01T00:00:00Z",
+        "hash": "hash",
+        "route_id": 101,
+        "version": "v1"
+      },
+      "status": {},
+      "version": "v1"
+    }
+  },
+  "Catalog.PairDetails": {
+    "route": {
+      "id": 101
+    },
+    "snapshot": {
+      "expires_at": "2026-01-01T00:15:00Z",
+      "expiry_signature": "proof",
+      "generated_at": "2026-01-01T00:00:00Z",
+      "hash": "hash",
+      "route_id": 101,
+      "version": "v1"
+    }
+  },
+  "Catalog.PaymentSystems": [
+    {
+      "capabilities": {
+        "can_give": false
+      },
+      "id": 1,
+      "name": "",
+      "precision": {
+        "amount_decimal": 0
+      },
+      "type": "payment_system"
+    }
+  ],
+  "Catalog.Resolve": {
+    "route": {
+      "id": 101
+    },
+    "snapshot": {
+      "expires_at": "2026-01-01T00:15:00Z",
+      "expiry_signature": "proof",
+      "generated_at": "2026-01-01T00:00:00Z",
+      "hash": "hash",
+      "route_id": 101,
+      "version": "v1"
+    }
+  },
+  "Catalog.Route": {
+    "id": 101
+  },
+  "Catalog.Routes": [
+    {
+      "id": 101
+    }
+  ],
+  "Exchange.Preflight": {
+    "preflight": {
+      "allowed": false,
+      "can_create_order": false,
+      "checks": {
+        "external": "deferred",
+        "local": "failed"
+      },
+      "missing_fields": [],
+      "operation_contract": {
+        "route": {
+          "id": 101
+        },
+        "snapshot": {
+          "expires_at": "2026-01-01T00:15:00Z",
+          "expiry_signature": "proof",
+          "generated_at": "2026-01-01T00:00:00Z",
+          "hash": "hash",
+          "route_id": 101,
+          "version": "v1"
+        },
+        "version": "v1"
+      },
+      "quote": {
+        "amounts": {
+          "give": "0.50",
+          "receive": "110.200"
+        },
+        "rate": {
+          "value": "220.4"
+        },
+        "route": {
+          "id": 101
+        }
+      },
+      "requirements": {},
+      "snapshot": {
+        "expires_at": "2026-01-01T00:15:00Z",
+        "expiry_signature": "proof",
+        "generated_at": "2026-01-01T00:00:00Z",
+        "hash": "hash",
+        "route_id": 101,
+        "version": "v1"
+      },
+      "validation_errors": {},
+      "validation_issues": []
+    }
+  },
+  "Exchange.Quote": {
+    "quote": {
+      "amounts": {
+        "give": "0.50",
+        "receive": "110.200"
+      },
+      "rate": {
+        "value": "220.4"
+      },
+      "route": {
+        "id": 101
+      }
+    },
+    "snapshot": {
+      "expires_at": "2026-01-01T00:15:00Z",
+      "expiry_signature": "proof",
+      "generated_at": "2026-01-01T00:00:00Z",
+      "hash": "hash",
+      "route_id": 101,
+      "version": "v1"
+    }
+  },
+  "Exchange.Simulate": {
+    "simulation": {
+      "created_task_id": null,
+      "event_id": "evt",
+      "id": "sim",
+      "preflight": {
+        "allowed": false,
+        "can_create_order": false,
+        "checks": {
+          "external": "deferred",
+          "local": "failed"
+        },
+        "missing_fields": [],
+        "operation_contract": {
+          "route": {
+            "id": 101
+          },
+          "snapshot": {
+            "expires_at": "2026-01-01T00:15:00Z",
+            "expiry_signature": "proof",
+            "generated_at": "2026-01-01T00:00:00Z",
+            "hash": "hash",
+            "route_id": 101,
+            "version": "v1"
+          },
+          "version": "v1"
+        },
+        "quote": {
+          "amounts": {
+            "give": "0.50",
+            "receive": "110.200"
+          },
+          "rate": {
+            "value": "220.4"
+          },
+          "route": {
+            "id": 101
+          }
+        },
+        "requirements": {},
+        "snapshot": {
+          "expires_at": "2026-01-01T00:15:00Z",
+          "expiry_signature": "proof",
+          "generated_at": "2026-01-01T00:00:00Z",
+          "hash": "hash",
+          "route_id": 101,
+          "version": "v1"
+        },
+        "validation_errors": {},
+        "validation_issues": []
+      },
+      "will_create_order": false
+    }
+  },
+  "Exchange.Submit": {
+    "order": {
+      "amounts": {
+        "give": "10.00",
+        "give_with_commission": null,
+        "rate": null,
+        "receive": "20.00",
+        "receive_with_commission": null
+      },
+      "id": 1,
+      "public_id": "sample",
+      "status": {
+        "id": 91,
+        "is_final": false,
+        "is_payment_flow": false,
+        "is_problem": false,
+        "key": "provider_future_state",
+        "name": "Review"
+      }
+    }
+  },
+  "Files.AttachField": {
+    "file": {
+      "expires_at": "2026-01-01T00:00:00Z",
+      "extension": "",
+      "mime_type": "",
+      "name": "",
+      "public_id": "file",
+      "size_bytes": 0,
+      "token": "field"
+    }
+  },
+  "Files.Begin": {
+    "upload_intent": {
+      "allowed_extensions": [],
+      "id": 1,
+      "max_bytes": 0,
+      "purpose": "identity_verification",
+      "status": "pending",
+      "uuid": "intent"
+    }
+  },
+  "Files.Commit": {
+    "upload_intent": {
+      "allowed_extensions": [],
+      "id": 1,
+      "max_bytes": 0,
+      "purpose": "identity_verification",
+      "status": "pending",
+      "uuid": "intent"
+    }
+  },
+  "Files.Status": {
+    "upload_intent": {
+      "allowed_extensions": [],
+      "id": 1,
+      "max_bytes": 0,
+      "purpose": "identity_verification",
+      "status": "pending",
+      "uuid": "intent"
+    }
+  },
+  "History.Get": {
+    "amounts": {
+      "give": "10.00",
+      "give_with_commission": null,
+      "rate": null,
+      "receive": "20.00",
+      "receive_with_commission": null
+    },
+    "id": 1,
+    "public_id": "sample",
+    "status": {
+      "id": 91,
+      "is_final": false,
+      "is_payment_flow": false,
+      "is_problem": false,
+      "key": "provider_future_state",
+      "name": "Review"
+    }
+  },
+  "History.List": [
+    {
+      "amounts": {
+        "give": "10.00",
+        "give_with_commission": null,
+        "rate": null,
+        "receive": "20.00",
+        "receive_with_commission": null
+      },
+      "id": 1,
+      "public_id": "sample",
+      "status": {
+        "id": 91,
+        "is_final": false,
+        "is_payment_flow": false,
+        "is_problem": false,
+        "key": "provider_future_state",
+        "name": "Review"
+      }
+    }
+  ],
+  "History.PublicStatuses": {
+    "statuses": [
+      {
+        "allows_operator_actions": false,
+        "class": null,
+        "color": null,
+        "id": 99,
+        "is_final": false,
+        "is_payment_flow": false,
+        "is_problem": false,
+        "key": "custom_99",
+        "name": "",
+        "sorting": 0
+      }
+    ]
+  },
+  "History.Statuses": {
+    "statuses": [
+      {
+        "allows_operator_actions": false,
+        "class": null,
+        "color": null,
+        "id": 99,
+        "is_final": false,
+        "is_payment_flow": false,
+        "is_problem": false,
+        "key": "custom_99",
+        "name": "",
+        "sorting": 0
+      }
+    ]
+  },
+  "Notifications.Deliveries": {
+    "deliveries": [
+      {
+        "attempt": 0,
+        "endpoint": null,
+        "event": null,
+        "id": "delivery",
+        "payload_version": "v2",
+        "retry_blocked_reason": null,
+        "signature_version": "v2",
+        "status": "queued"
+      }
+    ]
+  },
+  "Notifications.Delivery": {
+    "delivery": {
+      "attempt": 0,
+      "endpoint": null,
+      "event": null,
+      "id": "delivery",
+      "payload_version": "v2",
+      "retry_blocked_reason": null,
+      "signature_version": "v2",
+      "status": "queued"
+    }
+  },
+  "Notifications.Event": {
+    "event": {
+      "deliveries_count": 0,
+      "id": "ev",
+      "payload": {
+        "payload_version": "v2"
+      },
+      "status": "queued",
+      "type": "api.test"
+    }
+  },
+  "Notifications.Events": {
+    "events": [
+      {
+        "deliveries_count": 0,
+        "id": "ev",
+        "payload": {
+          "payload_version": "v2"
+        },
+        "status": "queued",
+        "type": "api.test"
+      }
+    ]
+  },
+  "Notifications.Retry": {
+    "delivery": {
+      "attempt": 0,
+      "endpoint": null,
+      "event": null,
+      "id": "delivery",
+      "payload_version": "v2",
+      "retry_blocked_reason": null,
+      "signature_version": "v2",
+      "status": "queued"
+    }
+  },
+  "Orders.Actions": {
+    "actions": {
+      "allowed_actions": {},
+      "requirements": {},
+      "status": {
+        "id": 1,
+        "key": "waiting"
+      },
+      "transitions": []
+    }
+  },
+  "Orders.Cancel": {
+    "order": {
+      "amounts": {
+        "give": "10.00",
+        "give_with_commission": null,
+        "rate": null,
+        "receive": "20.00",
+        "receive_with_commission": null
+      },
+      "id": 1,
+      "public_id": "sample",
+      "status": {
+        "id": 91,
+        "is_final": false,
+        "is_payment_flow": false,
+        "is_problem": false,
+        "key": "provider_future_state",
+        "name": "Review"
+      }
+    }
+  },
+  "Orders.CancelByDelete": {
+    "order": {
+      "amounts": {
+        "give": "10.00",
+        "give_with_commission": null,
+        "rate": null,
+        "receive": "20.00",
+        "receive_with_commission": null
+      },
+      "id": 1,
+      "public_id": "sample",
+      "status": {
+        "id": 91,
+        "is_final": false,
+        "is_payment_flow": false,
+        "is_problem": false,
+        "key": "provider_future_state",
+        "name": "Review"
+      }
+    }
+  },
+  "Orders.Confirm": {
+    "order": {
+      "amounts": {
+        "give": "10.00",
+        "give_with_commission": null,
+        "rate": null,
+        "receive": "20.00",
+        "receive_with_commission": null
+      },
+      "id": 1,
+      "public_id": "sample",
+      "status": {
+        "id": 91,
+        "is_final": false,
+        "is_payment_flow": false,
+        "is_problem": false,
+        "key": "provider_future_state",
+        "name": "Review"
+      }
+    }
+  },
+  "Orders.Find": {
+    "amounts": {
+      "give": "10.00",
+      "give_with_commission": null,
+      "rate": null,
+      "receive": "20.00",
+      "receive_with_commission": null
+    },
+    "id": 1,
+    "public_id": "sample",
+    "status": {
+      "id": 91,
+      "is_final": false,
+      "is_payment_flow": false,
+      "is_problem": false,
+      "key": "provider_future_state",
+      "name": "Review"
+    }
+  },
+  "Orders.Status": {
+    "order": {
+      "amounts": {
+        "give": "10.00",
+        "give_with_commission": null,
+        "rate": null,
+        "receive": "20.00",
+        "receive_with_commission": null
+      },
+      "id": 1,
+      "public_id": "sample",
+      "status": {
+        "id": 91,
+        "is_final": false,
+        "is_payment_flow": false,
+        "is_problem": false,
+        "key": "provider_future_state",
+        "name": "Review"
+      }
+    },
+    "status": {
+      "id": 91,
+      "is_final": false,
+      "is_payment_flow": false,
+      "is_problem": false,
+      "key": "provider_future_state",
+      "name": "Review"
+    }
+  },
+  "Orders.Summary": {
+    "order": {
+      "public_id": "sample",
+      "tracking_id": null
+    },
+    "status": {
+      "id": 91,
+      "is_final": false,
+      "is_payment_flow": false,
+      "is_problem": false,
+      "key": "provider_future_state",
+      "name": "Review"
+    },
+    "updated_at": null
+  },
+  "Partners.Exchanges": [
+    {
+      "bonus": {
+        "amount": "0",
+        "currency": null,
+        "percent": "0"
+      },
+      "client": null,
+      "id": 7,
+      "order": null,
+      "status": "confirmed"
+    }
+  ],
+  "Partners.Profile": {
+    "balance": {
+      "available": "0",
+      "currency": "",
+      "hold": "0"
+    },
+    "partner": {
+      "id": 8
+    },
+    "statistics": {
+      "exchanges": {
+        "avg_bonus": "0",
+        "total_bonus": "0"
+      },
+      "ledger": {
+        "referral_total_earned": "0",
+        "referral_total_withdrawn": "0",
+        "total_earned": "0",
+        "total_withdrawn": "0"
+      },
+      "payouts": {
+        "paid_amount": "0",
+        "pending_amount": "0"
+      }
+    }
+  },
+  "Partners.Referrals": [
+    {
+      "client": null,
+      "id": 7,
+      "orders": {
+        "completed": 0,
+        "total": 0
+      }
+    }
+  ],
+  "Partners.Statistics": {
+    "balance": {
+      "available": "0",
+      "currency": "",
+      "hold": "0"
+    },
+    "statistics": {
+      "exchanges": {
+        "avg_bonus": "0",
+        "total_bonus": "0"
+      },
+      "ledger": {
+        "referral_total_earned": "0",
+        "referral_total_withdrawn": "0",
+        "total_earned": "0",
+        "total_withdrawn": "0"
+      },
+      "payouts": {
+        "paid_amount": "0",
+        "pending_amount": "0"
+      }
+    }
+  },
+  "Payments.AttachReceipt": {
+    "receipt": {
+      "id": 1
+    }
+  },
+  "Payments.Instructions": {
+    "payment_instructions": {
+      "amount": "0",
+      "currency": null,
+      "details": null,
+      "mode": "none",
+      "network": null,
+      "payment_expires_at": null,
+      "status": "pending",
+      "tracking_id": ""
+    }
+  },
+  "Payments.Prepare": {
+    "payment_instructions": {
+      "amount": "0",
+      "currency": null,
+      "details": null,
+      "mode": "none",
+      "network": null,
+      "payment_expires_at": null,
+      "status": "pending",
+      "tracking_id": ""
+    }
+  },
+  "Payments.Receipts": {
+    "next_after_id": null,
+    "receipts": [
+      {
+        "id": 1
+      }
+    ]
+  },
+  "Payments.Status": {
+    "order": {
+      "public_id": "order",
+      "tracking_id": null
+    },
+    "payment": {
+      "checking": false,
+      "current_status": null,
+      "provider_confirmed": false,
+      "provider_confirmed_at": null,
+      "timeline": [],
+      "timeline_truncated": false
+    }
+  },
+  "Payouts.Get": {
+    "confirmation_required": false,
+    "payout": {
+      "amount": {
+        "base": "10",
+        "base_currency": "XTS",
+        "requested": "10"
+      },
+      "currency": null,
+      "id": 101,
+      "status": "awaiting_review"
+    },
+    "replayed": true
+  },
+  "Payouts.List": [
+    {
+      "amount": {
+        "base": "10",
+        "base_currency": "XTS",
+        "requested": "10"
+      },
+      "currency": null,
+      "id": 7,
+      "status": "awaiting_review"
+    }
+  ],
+  "Payouts.Methods": {
+    "balance": {
+      "available": "0",
+      "can_request": false,
+      "currency": "",
+      "minimum_payout": "0",
+      "precision": 0
+    },
+    "confirmation_required": false,
+    "methods": []
+  },
+  "Payouts.Preview": {
+    "preview": {
+      "amount": {
+        "base": "10",
+        "base_currency": "XTS",
+        "requested": "10"
+      },
+      "calculated_at": "2026-01-01T00:00:00Z",
+      "confirmation_required": false,
+      "currency": {
+        "code": "XTS",
+        "id": 7
+      },
+      "fees": {
+        "fixed": "0",
+        "percent": "0"
+      },
+      "precision": 0
+    }
+  },
+  "Payouts.Request": {
+    "confirmation_required": false,
+    "payout": {
+      "amount": {
+        "base": "10",
+        "base_currency": "XTS",
+        "requested": "10"
+      },
+      "currency": null,
+      "id": 7,
+      "status": "awaiting_review"
+    },
+    "replayed": true
+  },
+  "Registry.Contract": {
+    "contract": {
+      "description": "",
+      "headers": [],
+      "key": "sdk-test",
+      "schemas": [],
+      "stability": "stable",
+      "status": "current",
+      "title": "test",
+      "version": "v1"
+    }
+  },
+  "Registry.Contracts": {
+    "contracts": [
+      {
+        "description": "",
+        "headers": [],
+        "key": "sdk-test",
+        "schemas": [],
+        "stability": "stable",
+        "status": "current",
+        "title": "test",
+        "version": "v1"
+      }
+    ]
+  },
+  "Registry.PublicContract": {
+    "contract": {
+      "description": "",
+      "headers": [],
+      "key": "sdk-test",
+      "schemas": [],
+      "stability": "stable",
+      "status": "current",
+      "title": "test",
+      "version": "v1"
+    }
+  },
+  "Registry.PublicContracts": {
+    "contracts": [
+      {
+        "description": "",
+        "headers": [],
+        "key": "sdk-test",
+        "schemas": [],
+        "stability": "stable",
+        "status": "current",
+        "title": "test",
+        "version": "v1"
+      }
+    ]
+  },
+  "Registry.PublicSchema": {
+    "schema": {}
+  },
+  "Registry.PublicSchemas": {
+    "schemas": [
+      {
+        "content_type": "application/json",
+        "contract": "test",
+        "endpoint": "/schemas/test",
+        "key": "k",
+        "title": "Schema",
+        "version": "v1"
+      }
+    ]
+  },
+  "Registry.Schema": {
+    "schema": {}
+  },
+  "Registry.Schemas": {
+    "schemas": [
+      {
+        "content_type": "application/json",
+        "contract": "test",
+        "endpoint": "/schemas/test",
+        "key": "k",
+        "title": "Schema",
+        "version": "v1"
+      }
+    ]
+  },
+  "Subscriptions.Get": {
+    "endpoint": {
+      "events": [],
+      "id": "receiver",
+      "payload_version": "v2",
+      "signing_algorithm": "hmac-sha256-v2",
+      "status": "active",
+      "url": "https://example.com"
+    }
+  },
+  "Subscriptions.List": {
+    "endpoints": [
+      {
+        "events": [],
+        "id": "receiver",
+        "payload_version": "v2",
+        "signing_algorithm": "hmac-sha256-v2",
+        "status": "active",
+        "url": "https://example.com"
+      }
+    ],
+    "events": [],
+    "limits": {}
+  },
+  "Subscriptions.RotateSecret": {
+    "endpoint": {
+      "events": [],
+      "id": "receiver",
+      "payload_version": "v2",
+      "secret": "synthetic-signing-secret",
+      "signing_algorithm": "hmac-sha256-v2",
+      "status": "active",
+      "url": "https://example.com"
+    }
+  },
+  "Subscriptions.Subscribe": {
+    "endpoint": {
+      "events": [],
+      "id": "receiver",
+      "payload_version": "v2",
+      "secret": "synthetic-signing-secret",
+      "signing_algorithm": "hmac-sha256-v2",
+      "status": "active",
+      "url": "https://example.com"
+    }
+  },
+  "Subscriptions.Test": {
+    "deliveries": [],
+    "event": {
+      "deliveries_count": 0,
+      "id": "ev",
+      "payload": {
+        "payload_version": "v2"
+      },
+      "status": "queued",
+      "type": "api.test"
+    }
+  },
+  "Subscriptions.Unsubscribe": {
+    "deleted": true,
+    "id": "receiver"
+  },
+  "Subscriptions.Update": {
+    "endpoint": {
+      "events": [],
+      "id": "receiver",
+      "payload_version": "v2",
+      "signing_algorithm": "hmac-sha256-v2",
+      "status": "active",
+      "url": "https://example.com"
+    }
+  },
+  "System.Authenticate": {
+    "site_name": "Synthetic API",
+    "status": "ok",
+    "time": "2026-10-01T00:00:00Z"
+  },
+  "System.Check": {
+    "site_name": "Synthetic API",
+    "status": "ok",
+    "time": "2026-10-01T00:00:00Z"
+  },
+  "System.Health": {
+    "health": {
+      "client": {},
+      "contracts": {},
+      "quota": null,
+      "security": null,
+      "status": "ok",
+      "time": "2026-10-01T00:00:00Z",
+      "token": null,
+      "version": "v1",
+      "webhooks": {}
+    }
+  },
+  "System.Scopes": {
+    "scopes": [
+      {
+        "description": "",
+        "endpoints": [],
+        "grantable": false,
+        "group": "public",
+        "risk": "low",
+        "scope": "read",
+        "title": "Read"
+      }
+    ]
+  },
+  "System.Usage": {
+    "api_token": null,
+    "billing": null,
+    "quota": null,
+    "usage": []
+  },
+  "Verification.Card": {
+    "verification": {
+      "additional_files": [],
+      "card_mask": "",
+      "file": {},
+      "id": 2,
+      "status": {
+        "key": "pending"
+      },
+      "uuid": null
+    }
+  },
+  "Verification.CardActions": {
+    "actions": {
+      "allowed_actions": {
+        "resubmit_after_reject": {
+          "allowed": false
+        },
+        "wait_review": {
+          "allowed": false
+        }
+      },
+      "status": {
+        "key": "pending"
+      }
+    }
+  },
+  "Verification.ForOrder": {
+    "requirements": {
+      "card": {
+        "current": {
+          "key": "pending"
+        }
+      },
+      "identity": {
+        "current": {
+          "key": "pending"
+        }
+      },
+      "order": {
+        "id": 1,
+        "public_id": "sample",
+        "status": {
+          "key": "provider_future_state"
+        }
+      },
+      "route_id": 101
+    }
+  },
+  "Verification.Identity": {
+    "verification": {
+      "id": 1,
+      "purpose": "identity_verification",
+      "status": {
+        "key": "pending"
+      },
+      "uuid": null
+    }
+  },
+  "Verification.IdentityActions": {
+    "actions": {
+      "allowed_actions": {
+        "resubmit_after_reject": {
+          "allowed": false
+        },
+        "wait_review": {
+          "allowed": false
+        }
+      },
+      "status": {
+        "key": "pending"
+      }
+    }
+  },
+  "Verification.IdentityForm": {
+    "requirements": {
+      "current": {
+        "key": "pending"
+      },
+      "form": null,
+      "handoff_url": null,
+      "mode": "unavailable"
+    }
+  },
+  "Verification.Requirements": {
+    "requirements": {
+      "card": {
+        "current": {
+          "key": "pending"
+        }
+      },
+      "identity": {
+        "current": {
+          "key": "pending"
+        }
+      },
+      "order": {
+        "id": 1,
+        "public_id": "sample",
+        "status": {
+          "key": "provider_future_state"
+        }
+      },
+      "route_id": 101
+    }
+  },
+  "Verification.Submit": {
+    "requirements": {
+      "card": {
+        "current": {
+          "key": "pending"
+        }
+      },
+      "identity": {
+        "current": {
+          "key": "pending"
+        }
+      },
+      "order": {
+        "id": 1,
+        "public_id": "sample",
+        "status": {
+          "key": "provider_future_state"
+        }
+      },
+      "route_id": 101
+    },
+    "submitted": []
+  },
+  "Verification.SubmitCard": {
+    "verification": {
+      "additional_files": [],
+      "card_mask": "",
+      "file": {},
+      "id": 2,
+      "status": {
+        "key": "pending"
+      },
+      "uuid": null
+    }
+  },
+  "Verification.SubmitIdentity": {
+    "verification": {
+      "id": 1,
+      "purpose": "identity_verification",
+      "status": {
+        "key": "pending"
+      },
+      "uuid": null
+    }
+  }
+}

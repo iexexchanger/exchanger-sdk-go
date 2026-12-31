@@ -11,7 +11,12 @@
     "code": "signature_required",
     "type": "signature_required",
     "details": {
-      "headers": ["X-Api-Timestamp", "X-Api-Nonce", "X-Api-Signature", "X-Api-Signature-Version"],
+      "headers": [
+        "X-Api-Timestamp",
+        "X-Api-Nonce",
+        "X-Api-Signature",
+        "X-Api-Signature-Version"
+      ],
       "algorithm": "hmac-sha256-v2"
     }
   }

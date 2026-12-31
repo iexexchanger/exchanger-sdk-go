@@ -1,172 +1,181 @@
 package exchanger
 
 import (
+	"cmp"
+	"crypto/tls"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"log/slog"
+	"io"
+	"math"
 	"net/http"
 	"net/netip"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
 
-const defaultTimeout = 30 * time.Second
-const redactedCredential = "[redacted]"
+// DefaultMaxRequestBytes is the default budget for a complete JSON request,
+// including any whitespace preserved when replaying a saved document.
+const DefaultMaxRequestBytes int64 = 1 << 20
 
-// Config identifies one installation and supplies credentials for its private API.
-// Leave both credential fields empty to use the public API.
+// Config binds a client to one origin. Leave APIKey and Secret empty for
+// anonymous access or supply both as issued. Locale is the default X-Locale
+// value. Timeout includes reading the response and defaults to 30 seconds.
+//
+// Zero limits select defaults of 1 MiB for JSON, 16 MiB per file and 8 MiB
+// each for the encoded and decoded response. Responses may contain one million
+// JSON tokens and 10,000 elements per array. Query strings allow 1,000 pairs
+// and 64 KiB after RFC 3986 encoding.
 type Config struct {
-	// Origin is the installation origin, including scheme and an optional port.
-	Origin string
-	// BearerToken is the API token issued by the installation.
-	BearerToken string
-	// HMACSecret is the exact request signing secret issued with the API token.
-	HMACSecret string
-	// Locale selects an installation-supported locale through X-Locale when set.
-	// It accepts up to 64 ASCII bytes: alphanumeric subtags separated by one
-	// hyphen or underscore.
-	Locale string
-	// Timeout limits each request, including reading its response. Zero uses 30 seconds.
+	// BaseURL is an HTTPS origin, such as https://exchange.example.
+	// The SDK appends /api/v3 and the selected operation's path.
+	BaseURL string
+	APIKey  string
+	Secret  string
+	Locale  string
 	Timeout time.Duration
-	// MaxResponseBytes limits both compressed wire bytes and decoded response
-	// bytes before JSON decoding. Zero uses 16 MiB; raise it when an installation
-	// returns a larger catalog or a compressed body larger than this limit.
-	MaxResponseBytes int64
-	// MaxResponseTokens limits JSON collection nodes, keys, and values before
-	// any typed response is decoded. Zero uses 100,000 tokens.
-	MaxResponseTokens int64
-	// MaxResponseArrayItems bounds each response array before envelope or typed
-	// decoding. Zero uses 10,000. Raise it for unpaginated catalogs that
-	// legitimately contain more elements; the byte and token limits still apply.
-	MaxResponseArrayItems int64
-	// MaxUploadBytes limits the original file bytes before multipart framing or
-	// transmission. Zero uses 64 MiB. Increase this only when the
-	// installation permits larger uploads and the caller has enough memory.
-	MaxUploadBytes int64
-	// MaxRequestBytes limits a JSON request before serialization and dispatch.
-	// Zero uses 4 MiB. Increase it only when the installation accepts larger
-	// JSON bodies and the application has sufficient memory. Typed values also
-	// have fixed depth and node budgets before encoding.
-	MaxRequestBytes int64
-	// MaxQueryPairs limits the flattened query parameters. Zero uses 1,024.
-	MaxQueryPairs int
-	// MaxQueryBytes limits the encoded query string. Zero uses 64 KiB.
-	MaxQueryBytes int64
-	// AllowInsecureLoopback permits HTTP for local development only on numeric
-	// loopback IP literals. DNS names, including localhost, remain HTTPS-only.
+
+	// AllowInsecureLoopback permits HTTP only on numeric loopback addresses.
+	// Use this solely for local development and isolated tests.
 	AllowInsecureLoopback bool
-	// Transport optionally replaces the default HTTP transport. It must be safe
-	// for concurrent use and preserve the signed request on the configured origin.
-	// It must avoid replaying requests after they may have reached that origin.
-	// A transport that decompresses responses itself must enforce a compressed
-	// wire-byte limit because the SDK can then see only decoded bytes.
+
+	// Transport is optional. Standard transports are cloned and constrained
+	// to a single HTTP/1.1 attempt. A custom RoundTripper must respect context
+	// cancellation, avoid retries and redirects, and return the wire body.
 	Transport http.RoundTripper
+
+	MaxRequestBytes       int64
+	MaxUploadBytes        int64
+	MaxResponseBytes      int64
+	MaxResponseTokens     int
+	MaxResponseArrayItems int
+	MaxQueryPairs         int
+	MaxQueryBytes         int
 }
 
-// String formats configuration without disclosing any caller-supplied string.
-// Origin and Locale are hidden because they can contain encoded credentials
-// before validation. Logging exported fields individually remains unsafe.
-func (config Config) String() string {
-	return fmt.Sprintf(
-		"exchanger.Config{Origin:[redacted], BearerToken:[redacted], HMACSecret:[redacted], "+
-			"Locale:[redacted], Timeout:%s, MaxResponseBytes:%d, MaxResponseTokens:%d, MaxResponseArrayItems:%d, MaxUploadBytes:%d, MaxRequestBytes:%d, "+
-			"MaxQueryPairs:%d, MaxQueryBytes:%d, AllowInsecureLoopback:%t, Transport:[redacted]}",
-		config.Timeout,
-		config.MaxResponseBytes, config.MaxResponseTokens, config.MaxResponseArrayItems, config.MaxUploadBytes, config.MaxRequestBytes, config.MaxQueryPairs,
-		config.MaxQueryBytes, config.AllowInsecureLoopback,
-	)
+// String includes safe byte limits for debugging without rendering caller
+// strings or inspecting potentially credential-bearing transport settings.
+func (c Config) String() string {
+	return fmt.Sprintf("exchanger.Config{[redacted] MaxRequestBytes:%d MaxResponseBytes:%d}", c.MaxRequestBytes, c.MaxResponseBytes)
 }
 
-// Format prevents verbs delegated to custom formatters from reflecting over
-// credential fields. Go handles invalid %p on a value and invalid %w earlier;
-// callers must avoid those formats for Config.
-func (config Config) Format(state fmt.State, verb rune) {
-	if verb == 'q' {
-		_, _ = fmt.Fprintf(state, "%q", config.String())
-		return
+// Format prevents unsupported diagnostic verbs from bypassing the redaction
+// applied by String, including for an invalid configuration.
+func (c Config) Format(state fmt.State, _ rune) {
+	_, _ = io.WriteString(state, c.String())
+}
+
+// MarshalJSON produces a diagnostic string. Configuration serialization is
+// deliberately unsuitable for storing credentials or reconstructing a client.
+func (c Config) MarshalJSON() ([]byte, error) {
+	return json.Marshal(c.String())
+}
+
+var (
+	localePattern      = regexp.MustCompile(`^[A-Za-z0-9]+([-_][A-Za-z0-9]+)*$`)
+	tokenPattern       = regexp.MustCompile(`^[!-~]+$`)
+	correlationPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
+	keyPattern         = regexp.MustCompile(`^[A-Za-z0-9._:-]{8,191}$`)
+)
+
+// validLocale accepts a bounded language tag or an empty value to leave
+// language selection to the server.
+func validLocale(value string) bool {
+	return value == "" || (len(value) <= 64 && localePattern.MatchString(value))
+}
+
+// origin rejects any URL component that could change the request target
+// or transport credentials. Plaintext origins may never depend on DNS.
+func (c Config) origin() (string, error) {
+	invalid := validationError("BaseURL must be an HTTPS origin without credentials, path, query or fragment")
+	if len(c.BaseURL) > 2048 || strings.ContainsAny(c.BaseURL, "?#%\\") {
+		return "", invalid
 	}
-	_, _ = fmt.Fprint(state, config.String())
-}
-
-// GoString keeps Go-syntax diagnostic formatting from exposing the credentials.
-func (config Config) GoString() string {
-	return config.String()
-}
-
-// LogValue redacts credentials when Config is passed to the standard
-// structured logger as an attribute value.
-func (config Config) LogValue() slog.Value {
-	return slog.StringValue(config.String())
-}
-
-// MarshalJSON serializes only safe configuration values. All caller-supplied
-// strings are redacted because Origin and Locale can contain encoded secrets.
-// Load actual credentials from a secret store when reconstructing Config.
-func (config Config) MarshalJSON() ([]byte, error) {
-	return json.Marshal(struct {
-		Origin                string        `json:"Origin"`
-		BearerToken           string        `json:"BearerToken"`
-		HMACSecret            string        `json:"HMACSecret"`
-		Locale                string        `json:"Locale"`
-		Timeout               time.Duration `json:"Timeout"`
-		MaxResponseBytes      int64         `json:"MaxResponseBytes"`
-		MaxResponseTokens     int64         `json:"MaxResponseTokens"`
-		MaxResponseArrayItems int64         `json:"MaxResponseArrayItems"`
-		MaxUploadBytes        int64         `json:"MaxUploadBytes"`
-		MaxRequestBytes       int64         `json:"MaxRequestBytes"`
-		MaxQueryPairs         int           `json:"MaxQueryPairs"`
-		MaxQueryBytes         int64         `json:"MaxQueryBytes"`
-		AllowInsecureLoopback bool          `json:"AllowInsecureLoopback"`
-		Transport             string        `json:"Transport"`
-	}{
-		Origin:                redactedCredential,
-		BearerToken:           redactedCredential,
-		HMACSecret:            redactedCredential,
-		Locale:                redactedCredential,
-		Timeout:               config.Timeout,
-		MaxResponseBytes:      config.MaxResponseBytes,
-		MaxResponseTokens:     config.MaxResponseTokens,
-		MaxResponseArrayItems: config.MaxResponseArrayItems,
-		MaxUploadBytes:        config.MaxUploadBytes,
-		MaxRequestBytes:       config.MaxRequestBytes,
-		MaxQueryPairs:         config.MaxQueryPairs,
-		MaxQueryBytes:         config.MaxQueryBytes,
-		AllowInsecureLoopback: config.AllowInsecureLoopback,
-		Transport:             redactedCredential,
-	})
-}
-
-// parseOrigin validates the installation authority before credentials are used.
-func parseOrigin(origin string, allowInsecureLoopback bool) (url.URL, error) {
-	parsed, err := url.Parse(origin)
-	if err != nil || parsed.Hostname() == "" || parsed.User != nil ||
-		(parsed.Path != "" && parsed.Path != "/") || parsed.RawPath != "" ||
-		parsed.ForceQuery || parsed.RawQuery != "" || strings.Contains(origin, "#") {
-		return url.URL{}, errors.New("exchanger: origin must contain only the scheme, host and optional port")
+	u, err := url.Parse(c.BaseURL)
+	if err != nil || u.User != nil || u.Hostname() == "" || (u.Path != "" && u.Path != "/") || strings.HasSuffix(u.Host, ":") {
+		return "", invalid
 	}
-
-	host := parsed.Hostname()
-	ip, ipError := netip.ParseAddr(host)
-	// A name such as localhost could resolve to a non-loopback address after
-	// validation. Numeric IP literals keep the transport destination fixed.
-	isLoopback := ipError == nil && ip.Unmap().IsLoopback()
-	if parsed.Scheme != "https" && !(parsed.Scheme == "http" && allowInsecureLoopback && isLoopback) {
-		return url.URL{}, errors.New("exchanger: origin must use HTTPS unless loopback HTTP is explicitly enabled")
-	}
-
-	parsed.Path = ""
-	return *parsed, nil
-}
-
-// validHeaderValue reports whether the value can be sent without whitespace
-// normalization or HTTP control characters.
-func validHeaderValue(value string) bool {
-	for _, char := range value {
-		if char < 0x21 || char > 0x7e {
-			return false
+	if port := u.Port(); port != "" {
+		n, err := strconv.ParseUint(port, 10, 16)
+		if err != nil || n == 0 {
+			return "", invalid
 		}
 	}
-	return true
+	if u.Scheme != "https" {
+		addr, err := netip.ParseAddr(u.Hostname())
+		if u.Scheme != "http" || !c.AllowInsecureLoopback || err != nil || !addr.IsLoopback() {
+			return "", invalid
+		}
+	}
+	return u.Scheme + "://" + u.Host, nil
+}
+
+// newSession validates client-wide settings without contacting the origin.
+// Invalid credentials, locale tags, duration or limits return a ValidationError.
+// Each client owns its defaults and shares no cancellation or signature state.
+func newSession(config Config) (*session, error) {
+	origin, err := config.origin()
+	if err != nil {
+		return nil, err
+	}
+	if (config.APIKey == "") != (config.Secret == "") || len(config.APIKey) > 8192 ||
+		(config.APIKey != "" && (!tokenPattern.MatchString(config.APIKey) || strings.TrimSpace(config.Secret) == "")) {
+		return nil, validationError("APIKey and Secret must be supplied together as valid credentials")
+	}
+	if !validLocale(config.Locale) {
+		return nil, validationError("invalid default locale")
+	}
+	if config.Timeout < 0 {
+		return nil, validationError("timeout must be positive")
+	}
+	if config.MaxRequestBytes < 0 || config.MaxUploadBytes < 0 || config.MaxResponseBytes < 0 ||
+		config.MaxRequestBytes >= math.MaxInt || config.MaxUploadBytes >= math.MaxInt || config.MaxResponseBytes >= math.MaxInt {
+		return nil, validationError("invalid byte limit")
+	}
+	if config.MaxResponseTokens < 0 || config.MaxResponseArrayItems < 0 || config.MaxQueryPairs < 0 || config.MaxQueryBytes < 0 {
+		return nil, validationError("invalid query or response limit")
+	}
+
+	config.Timeout = cmp.Or(config.Timeout, 30*time.Second)
+	config.MaxRequestBytes = cmp.Or(config.MaxRequestBytes, DefaultMaxRequestBytes)
+	config.MaxUploadBytes = cmp.Or(config.MaxUploadBytes, 16<<20)
+	config.MaxResponseBytes = cmp.Or(config.MaxResponseBytes, 8<<20)
+	config.MaxResponseTokens = cmp.Or(config.MaxResponseTokens, 1_000_000)
+	config.MaxResponseArrayItems = cmp.Or(config.MaxResponseArrayItems, 10_000)
+	config.MaxQueryPairs = cmp.Or(config.MaxQueryPairs, 1_000)
+	config.MaxQueryBytes = cmp.Or(config.MaxQueryBytes, 64<<10)
+
+	transport := config.Transport
+	if transport == nil {
+		transport = &http.Transport{TLSHandshakeTimeout: 10 * time.Second}
+	}
+	if standard, ok := transport.(*http.Transport); ok {
+		if standard == nil {
+			return nil, validationError("nil HTTP transport")
+		}
+		transport = singleAttempt(standard)
+	}
+	return &session{origin: origin, config: config, transport: transport}, nil
+}
+
+// singleAttempt avoids implicit retries on stale pooled connections and
+// HTTP/2 streams. Retrying a signed request requires a new nonce and HMAC.
+func singleAttempt(base *http.Transport) *http.Transport {
+	transport := base.Clone()
+	transport.DisableKeepAlives = true
+	transport.DisableCompression = true
+	transport.ForceAttemptHTTP2 = false
+	transport.Protocols = new(http.Protocols)
+	transport.Protocols.SetHTTP1(true)
+	transport.TLSNextProto = nil
+	if transport.TLSClientConfig == nil {
+		transport.TLSClientConfig = &tls.Config{}
+	}
+	transport.TLSClientConfig.NextProtos = []string{"http/1.1"}
+	if transport.MaxResponseHeaderBytes <= 0 {
+		transport.MaxResponseHeaderBytes = 64 << 10
+	}
+	return transport
 }

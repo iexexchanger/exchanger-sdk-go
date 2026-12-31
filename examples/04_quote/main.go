@@ -1,48 +1,30 @@
+// Command 04_quote previews a route using an exact decimal amount.
 package main
 
 import (
 	"context"
-	"log"
-	"time"
 
-	"github.com/iexexchanger/exchanger-sdk-go/api/exchange"
-	"github.com/iexexchanger/exchanger-sdk-go/examples/internal/exampleenv"
+	exchanger "github.com/iexexchanger/exchanger-sdk-go"
+	"github.com/iexexchanger/exchanger-sdk-go/examples/internal/demo"
 )
 
-// main reports an example failure without printing configuration or credentials.
+// main leaves decimal values in their original textual representation.
+// The server's snapshot is only needed when continuing with this quote.
 func main() {
-	if err := run(); err != nil {
-		log.Fatal(err)
+	input := exchanger.QuoteInput{
+		RouteID: demo.RouteID(),
+		Amount:  demo.Required("IEX_SDK_AMOUNT"),
 	}
-}
-
-// run quotes an exact decimal give amount on a published route.
-func run() error {
-	client, err := exampleenv.Client(true)
-	if err != nil {
-		return err
-	}
-	routeID, err := exampleenv.PositiveID("IEX_SDK_ROUTE_ID")
-	if err != nil {
-		return err
-	}
-	amount, err := exampleenv.Required("IEX_SDK_AMOUNT")
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	response, err := client.Exchange().Quote(ctx, exchange.QuoteRequest{RouteID: routeID, Amount: amount})
-	if err != nil {
-		return err
-	}
-	return exampleenv.Output(struct {
-		RouteID   int64  `json:"route_id"`
-		Give      string `json:"give"`
-		Receive   string `json:"receive"`
-		Rate      string `json:"rate"`
-		RequestID string `json:"request_id"`
-	}{response.Result.Quote.Route.ID, response.Result.Quote.Amounts.Give,
-		response.Result.Quote.Amounts.Receive, response.Result.Quote.Rate.Value,
-		response.Metadata.RequestID})
+	demo.Signed(func(ctx context.Context, client *exchanger.Client) error {
+		preview, err := client.Exchange.Quote(ctx, input)
+		if err != nil {
+			return err
+		}
+		quote := preview.Data.Quote
+		return demo.Print(map[string]string{
+			"give":    quote.Amounts.Give,
+			"receive": quote.Amounts.Receive,
+			"rate":    quote.Rate.Value,
+		})
+	})
 }

@@ -1,42 +1,28 @@
+// Command 05_order_status reads the current state of one exchange order.
 package main
 
 import (
 	"context"
-	"log"
-	"time"
 
-	"github.com/iexexchanger/exchanger-sdk-go/examples/internal/exampleenv"
+	exchanger "github.com/iexexchanger/exchanger-sdk-go"
+	"github.com/iexexchanger/exchanger-sdk-go/examples/internal/demo"
 )
 
-// main reports an example failure without printing configuration or credentials.
+// main keeps the order reference as text. Only the state and amounts are
+// printed alongside the public ID, leaving payment instructions private.
 func main() {
-	if err := run(); err != nil {
-		log.Fatal(err)
-	}
-}
-
-// run retrieves one order and prints only its identifiers, state and amounts.
-func run() error {
-	client, err := exampleenv.Client(true)
-	if err != nil {
-		return err
-	}
-	orderID, err := exampleenv.Required("IEX_SDK_ORDER_ID")
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	response, err := client.Orders().Get(ctx, orderID)
-	if err != nil {
-		return err
-	}
-	return exampleenv.Output(struct {
-		PublicID  string `json:"public_id"`
-		State     string `json:"state"`
-		Give      string `json:"give"`
-		Receive   string `json:"receive"`
-		RequestID string `json:"request_id"`
-	}{response.Result.PublicID, response.Result.Status.Key, response.Result.Amounts.Give,
-		response.Result.Amounts.Receive, response.Metadata.RequestID})
+	reference := demo.Required("IEX_SDK_ORDER_ID")
+	demo.Signed(func(ctx context.Context, client *exchanger.Client) error {
+		reply, err := client.Orders.Find(ctx, reference)
+		if err != nil {
+			return err
+		}
+		order := reply.Data
+		return demo.Print(map[string]string{
+			"public_id": order.PublicID,
+			"state":     order.Status.Key,
+			"give":      order.Amounts.Give,
+			"receive":   order.Amounts.Receive,
+		})
+	})
 }

@@ -1,59 +1,63 @@
+// Command 07_preflight checks a draft without submitting an order.
 package main
 
 import (
 	"context"
-	"log"
 	"os"
-	"time"
 
-	"github.com/iexexchanger/exchanger-sdk-go/api/exchange"
-	"github.com/iexexchanger/exchanger-sdk-go/examples/internal/exampleenv"
+	exchanger "github.com/iexexchanger/exchanger-sdk-go"
+	"github.com/iexexchanger/exchanger-sdk-go/examples/internal/demo"
 )
 
-// main reports an example failure without printing configuration or credentials.
-func main() {
-	if err := run(); err != nil {
-		log.Fatal(err)
-	}
+// issue identifies the failing input when present. The terminal summary
+// omits server messages which could echo details from the draft.
+type issue struct {
+	Field *string `json:"field"`
+	Code  string  `json:"code"`
 }
 
-// run obtains a fresh snapshot and asks the server which order fields are missing.
-// Preflight evaluates the request without creating an order.
-func run() error {
-	client, err := exampleenv.Client(true)
-	if err != nil {
-		return err
+// main prices the exact amount and attaches the returned snapshot to the
+// same inputs. An incomplete draft can still receive a successful response.
+func main() {
+	pricing := exchanger.QuoteInput{
+		RouteID: demo.RouteID(),
+		Amount:  demo.Required("IEX_SDK_AMOUNT"),
 	}
-	routeID, err := exampleenv.PositiveID("IEX_SDK_ROUTE_ID")
-	if err != nil {
-		return err
-	}
-	amount, err := exampleenv.Required("IEX_SDK_AMOUNT")
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	pricing := exchange.QuoteRequest{RouteID: routeID, Amount: amount}
-	quote, err := client.Exchange().Quote(ctx, pricing)
-	if err != nil {
-		return err
-	}
-	input := exchange.OrderRequest{
-		QuoteRequest:  pricing,
-		Snapshot:      quote.Result.Snapshot,
-		FromRequisite: os.Getenv("IEX_SDK_FROM_REQUISITE"),
-		ToRequisite:   os.Getenv("IEX_SDK_TO_REQUISITE"),
-	}
-	response, err := client.Orders().Preflight(ctx, input)
-	if err != nil {
-		return err
-	}
-	return exampleenv.Output(struct {
-		Allowed       bool                       `json:"allowed"`
-		CanCreate     bool                       `json:"can_create_order"`
-		MissingFields []exchange.MissingField    `json:"missing_fields"`
-		Issues        []exchange.ValidationIssue `json:"validation_issues"`
-	}{response.Result.Preflight.Allowed, response.Result.Preflight.CanCreateOrder,
-		response.Result.Preflight.MissingFields, response.Result.Preflight.ValidationIssues})
+	demo.Signed(func(ctx context.Context, client *exchanger.Client) error {
+		quote, err := client.Exchange.Quote(ctx, pricing)
+		if err != nil {
+			return err
+		}
+		draft := exchanger.OrderInput{
+			QuoteInput:     pricing,
+			IncomeAccount:  os.Getenv("IEX_SDK_INCOME_ACCOUNT"),
+			OutcomeAccount: os.Getenv("IEX_SDK_OUTCOME_ACCOUNT"),
+			Snapshot:       &quote.Data.Snapshot,
+		}
+		reply, err := client.Exchange.Preflight(ctx, draft)
+		if err != nil {
+			return err
+		}
+
+		review := reply.Data.Preflight
+		missing := make([]string, 0, len(review.MissingFields))
+		for _, field := range review.MissingFields {
+			missing = append(missing, field.Field)
+		}
+		issues := make([]issue, 0, len(review.ValidationIssues))
+		for _, problem := range review.ValidationIssues {
+			issues = append(issues, issue{Field: problem.Field, Code: problem.Code})
+		}
+		return demo.Print(struct {
+			Allowed        bool     `json:"allowed"`
+			CanCreateOrder bool     `json:"can_create_order"`
+			Missing        []string `json:"missing_fields"`
+			Issues         []issue  `json:"validation_issues"`
+		}{
+			Allowed:        review.Allowed,
+			CanCreateOrder: review.CanCreateOrder,
+			Missing:        missing,
+			Issues:         issues,
+		})
+	})
 }

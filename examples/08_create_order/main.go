@@ -1,66 +1,65 @@
+// Command 08_create_order submits one saved order using its durable operation key.
 package main
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
+	"errors"
 	"io"
-	"log"
 	"os"
-	"time"
 
-	"github.com/iexexchanger/exchanger-sdk-go/examples/internal/exampleenv"
+	exchanger "github.com/iexexchanger/exchanger-sdk-go"
+	"github.com/iexexchanger/exchanger-sdk-go/examples/internal/demo"
 )
 
-const maximumOrderBodyBytes = 1 << 20
+// loadOrder reads a nonempty regular file of up to 1 MiB. Check the
+// length again after reading so a growing file cannot produce a partial order.
+func loadOrder(path string) ([]byte, error) {
+	const limit = 1 << 20
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 || info.Size() > limit {
+		return nil, errors.New("expected a nonempty regular order file up to 1 MiB")
+	}
 
-// main reports an example failure without printing the prepared request body.
-func main() {
-	if err := run(); err != nil {
-		log.Fatal(err)
-	}
-}
-
-// run sends a caller-prepared order with a durable idempotency key. The same
-// file bytes and key must be reused if the request outcome is unknown.
-func run() error {
-	if err := exampleenv.WritesEnabled(); err != nil {
-		return err
-	}
-	client, err := exampleenv.Client(true)
+	file, err := os.Open(path)
 	if err != nil {
-		return err
-	}
-	filename, err := exampleenv.Required("IEX_SDK_ORDER_BODY_FILE")
-	if err != nil {
-		return err
-	}
-	operationKey, err := exampleenv.Required("IEX_SDK_IDEMPOTENCY_KEY")
-	if err != nil {
-		return err
-	}
-	file, err := os.Open(filename)
-	if err != nil {
-		return fmt.Errorf("open prepared order body: %w", err)
+		return nil, err
 	}
 	defer file.Close()
-	body, err := io.ReadAll(io.LimitReader(file, maximumOrderBodyBytes+1))
+	body, err := io.ReadAll(io.LimitReader(file, limit+1))
 	if err != nil {
-		return fmt.Errorf("read prepared order body: %w", err)
+		return nil, err
 	}
-	if len(body) > maximumOrderBodyBytes || !json.Valid(body) {
-		return fmt.Errorf("prepared order body must be valid JSON within %d bytes", maximumOrderBodyBytes)
+	if int64(len(body)) != info.Size() {
+		return nil, errors.New("order file changed during the read")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	response, err := client.Orders().CreateRaw(ctx, json.RawMessage(body), operationKey)
+	return body, nil
+}
+
+// main requires explicit permission for this write. Recover an uncertain
+// result with the same saved bytes and key, preserving every byte of JSON.
+func main() {
+	if os.Getenv("IEX_SDK_ALLOW_WRITES") != "1" {
+		demo.Stop("Creating an order requires IEX_SDK_ALLOW_WRITES=1.")
+	}
+	key := demo.Required("IEX_SDK_IDEMPOTENCY_KEY")
+	body, err := loadOrder(demo.Required("IEX_SDK_ORDER_BODY_FILE"))
 	if err != nil {
-		return err
+		demo.Stop("Supply a readable, nonempty order file up to 1 MiB.")
 	}
-	return exampleenv.Output(struct {
-		PublicID    string `json:"public_id"`
-		RequestID   string `json:"request_id"`
-		WasReplayed bool   `json:"idempotency_replayed"`
-	}{response.Result.Order.PublicID, response.Metadata.RequestID,
-		response.Metadata.IdempotencyReplayed})
+
+	demo.Signed(func(ctx context.Context, client *exchanger.Client) error {
+		reply, err := client.Exchange.SubmitJSON(ctx, body, key)
+		if err != nil {
+			return err
+		}
+		return demo.Print(struct {
+			PublicID  string `json:"public_id"`
+			Replayed  bool   `json:"replayed"`
+			RequestID string `json:"request_id"`
+		}{
+			PublicID:  reply.Data.Order.PublicID,
+			Replayed:  reply.Meta.IdempotencyReplayed,
+			RequestID: reply.Meta.RequestID,
+		})
+	})
 }
